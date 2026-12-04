@@ -27,7 +27,41 @@ st.markdown("""
     .stMultiSelect span[data-baseweb="tag"] span { color: #ffffff !important; }
     div[role="listbox"] { background-color: #1e293b !important; }
     div[role="option"] { color: #ffffff !important; }
-    div[data-testid="stPopover"] > button { background-color: #1e293b !important; color: #ffffff !important; border: 1px solid #334155 !important; width: 100%; justify-content: space-between; }
+
+    /* Popover de Variedades: fondo oscuro, letras blancas y misma altura */
+    div[data-testid="stPopover"] > button {
+        background-color: #1e293b !important;
+        color: #ffffff !important;
+        border: 1px solid #334155 !important;
+        width: 100%;
+        min-height: 40px !important;
+        justify-content: space-between;
+    }
+    div[data-testid="stPopover"] > button p,
+    div[data-testid="stPopover"] > button svg {
+        color: #ffffff !important;
+        fill: #ffffff !important;
+    }
+    div[data-testid="stPopoverBody"],
+    div[data-baseweb="popover"] > div {
+        background-color: #1e293b !important;
+        border: 1px solid #334155 !important;
+        color: #ffffff !important;
+    }
+    div[data-testid="stPopoverBody"] label,
+    div[data-testid="stPopoverBody"] p,
+    div[data-testid="stPopoverBody"] span {
+        color: #ffffff !important;
+    }
+    /* Alineación vertical de la etiqueta VARIEDAD(ES) con los demás campos */
+    .var-label {
+        font-size: 14px;
+        font-weight: 400;
+        color: #e2e8f0 !important;
+        margin-bottom: -14px !important;
+        padding-top: 2px;
+        display: block;
+    }
     
     /* Botón Mapa Personalizado */
     button[kind="secondary"] {
@@ -174,17 +208,12 @@ with c1:
     )
 
 with c2:
-    st.markdown("<label style='font-size: 14px; font-weight: 500;'>🌱 VARIEDAD(ES)</label>", unsafe_allow_html=True)
+    st.markdown("<div class='var-label'>🌱 VARIEDAD(ES)</div>", unsafe_allow_html=True)
     if len(cultivos_seleccionados) == 0:
         n_vg = len(st.session_state["variedades_globales_checked"])
         lbl_vg = f"{n_vg} seleccionada(s)" if n_vg > 0 else "Todas las variedades"
         with st.popover(lbl_vg, use_container_width=True):
             busq_vg = st.text_input("Buscar variedad...", key="busq_var_global", placeholder="Ej: Blanco, Negro...")
-            if st.button("Limpiar", key="clr_var_global", use_container_width=True):
-                st.session_state["variedades_globales_checked"] = []
-                for v_item in lista_variedades:
-                    st.session_state[f"chk_vg_{v_item}"] = False
-                st.rerun()
             vars_filtradas = [
                 v_item for v_item in lista_variedades
                 if busq_vg.strip().lower() in v_item.lower()
@@ -199,6 +228,7 @@ with c2:
                         sel_vg.discard(v_item)
             st.session_state["variedades_globales_checked"] = sorted(sel_vg)
         variedades_globales = st.session_state["variedades_globales_checked"]
+
     elif len(cultivos_seleccionados) == 1:
         cultivo_unico = cultivos_seleccionados[0]
         opciones_var = mapa_cultivo_variedades.get(cultivo_unico, lista_variedades)
@@ -206,11 +236,6 @@ with c2:
         lbl_vu = f"{len(sel_u)} seleccionada(s)" if sel_u else f"Todas ({cultivo_unico})"
         with st.popover(lbl_vu, use_container_width=True):
             busq_vu = st.text_input("Buscar variedad...", key=f"busq_vu_{cultivo_unico}", placeholder="Ej: Blanco, Amarillo...")
-            if st.button("Limpiar", key=f"clr_vu_{cultivo_unico}", use_container_width=True):
-                st.session_state["variedades_checked_map"][cultivo_unico] = []
-                for v_item in opciones_var:
-                    st.session_state[f"chk_v_{cultivo_unico}_{v_item}"] = False
-                st.rerun()
             vars_filtradas = [
                 v_item for v_item in opciones_var
                 if busq_vu.strip().lower() in v_item.lower()
@@ -226,6 +251,7 @@ with c2:
         variedades_por_cultivo[cultivo_unico] = st.session_state["variedades_checked_map"][cultivo_unico]
         if variedades_por_cultivo[cultivo_unico]:
             st.caption(f"Variedades: {', '.join(variedades_por_cultivo[cultivo_unico][:3])}")
+
     else:
         st.text_input(
             "Variedades múltiples",
@@ -233,6 +259,7 @@ with c2:
             disabled=True,
             label_visibility="collapsed",
         )
+
 with c3:
     estado_input = st.selectbox("📍 ESTADO", lista_estados)
 with c4:
@@ -253,11 +280,6 @@ if len(cultivos_seleccionados) > 1:
                     lbl_vm = f"{cult}: {len(sel_m)} var." if sel_m else f"{cult}: Todas"
                     with st.popover(lbl_vm, use_container_width=True):
                         busq_vm = st.text_input("Buscar...", key=f"busq_vm_{cult}", placeholder="Filtrar variedad...")
-                        if st.button("Limpiar", key=f"clr_vm_{cult}", use_container_width=True):
-                            st.session_state["variedades_checked_map"][cult] = []
-                            for v_item in opciones_var:
-                                st.session_state[f"chk_v_{cult}_{v_item}"] = False
-                            st.rerun()
                         vars_f = [
                             v_item for v_item in opciones_var
                             if busq_vm.strip().lower() in v_item.lower()
