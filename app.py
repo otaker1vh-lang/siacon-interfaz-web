@@ -151,13 +151,10 @@ unidades_metricas = {
 METRICAS_PROMEDIO = {"Rendimiento", "Precio medio rural", "Índice de siniestralidad"}
 
 # -----------------------------------------------------------------------------
-# 3. SECCIÓN 1: FILTROS CON CASILLAS DE VERIFICACIÓN (CULTIVOS Y VARIEDADES)
+# 3. SECCIÓN 1: FILTROS (ESCRITURA DIRECTA EN CULTIVOS + CASILLAS EN VARIEDADES)
 # -----------------------------------------------------------------------------
 st.markdown("<h4 style='color: #d4af37 !important;'>1. Parámetros</h4>", unsafe_allow_html=True)
 
-# Inicializar selección por defecto en session_state
-if "cultivos_checked" not in st.session_state:
-    st.session_state["cultivos_checked"] = ["Maíz grano"] if "Maíz grano" in lista_cultivos else []
 if "variedades_checked_map" not in st.session_state:
     st.session_state["variedades_checked_map"] = {}
 if "variedades_globales_checked" not in st.session_state:
@@ -168,44 +165,13 @@ variedades_globales = []
 
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    st.markdown("<label style='font-size: 14px; font-weight: 500;'>🌾 CULTIVO(S)</label>", unsafe_allow_html=True)
-    n_cult_sel = len(st.session_state["cultivos_checked"])
-    lbl_cult = (
-        f"{n_cult_sel} seleccionado(s)"
-        if n_cult_sel > 0
-        else "Todos los cultivos"
+    default_cultivos = ["Maíz grano"] if "Maíz grano" in lista_cultivos else []
+    cultivos_seleccionados = st.multiselect(
+        "🌾 CULTIVO(S)",
+        options=lista_cultivos,
+        default=default_cultivos,
+        placeholder="Escribe un cultivo y selecciónalo...",
     )
-    with st.popover(lbl_cult, use_container_width=True):
-        busq_cult = st.text_input("Buscar cultivo...", key="busq_cultivo_chk", placeholder="Ej: Maíz, Frijol...")
-        col_all_c, col_clr_c = st.columns(2)
-        if col_clr_c.button("Limpiar", key="clr_cultivos", use_container_width=True):
-            st.session_state["cultivos_checked"] = []
-            for c_item in lista_cultivos:
-                st.session_state[f"chk_cult_{c_item}"] = False
-            st.rerun()
-
-        cultivos_filtrados = [
-            c_item for c_item in lista_cultivos
-            if busq_cult.strip().lower() in c_item.lower()
-        ] if busq_cult.strip() else lista_cultivos
-
-        seleccionados_actuales = set(st.session_state["cultivos_checked"])
-        with st.container(height=240):
-            for c_item in cultivos_filtrados:
-                key_c = f"chk_cult_{c_item}"
-                val_inicial = c_item in seleccionados_actuales
-                marcado = st.checkbox(c_item, value=val_inicial, key=key_c)
-                if marcado:
-                    seleccionados_actuales.add(c_item)
-                else:
-                    seleccionados_actuales.discard(c_item)
-
-        st.session_state["cultivos_checked"] = sorted(seleccionados_actuales)
-
-    cultivos_seleccionados = st.session_state["cultivos_checked"]
-    if cultivos_seleccionados:
-        resumen_c = ", ".join(cultivos_seleccionados[:3]) + (f" (+{len(cultivos_seleccionados)-3})" if len(cultivos_seleccionados) > 3 else "")
-        st.caption(f"Seleccionados: {resumen_c}")
 
 with c2:
     st.markdown("<label style='font-size: 14px; font-weight: 500;'>🌱 VARIEDAD(ES)</label>", unsafe_allow_html=True)
