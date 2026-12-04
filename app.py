@@ -65,16 +65,14 @@ st.markdown("""
     }
 
     /* Alineación exacta de VARIEDAD(ES) con los demás campos */
-    .var-label {
+    .param-label {
         font-size: 14px;
-        font-weight: 400;
-        line-height: 1.5rem;
-        min-height: 1.5rem;
+        font-weight: 500;
         color: #e2e8f0 !important;
-        margin: 0 !important;
-        padding: 0 !important;
+        margin-bottom: -10px !important;
         display: block;
     }
+
     div[data-testid="stVerticalBlock"] > div:has(.var-label) + div {
         margin-top: -12px !important;
     }
@@ -215,16 +213,18 @@ variedades_globales = []
 
 c1, c2, c3, c4 = st.columns(4)
 with c1:
+    st.markdown("<div class='param-label'>🌾 CULTIVO(S)</div>", unsafe_allow_html=True)
     default_cultivos = ["Maíz grano"] if "Maíz grano" in lista_cultivos else []
     cultivos_seleccionados = st.multiselect(
-        "🌾 CULTIVO(S)",
+        "CULTIVO(S)",
         options=lista_cultivos,
         default=default_cultivos,
         placeholder="Escribe un cultivo y selecciónalo...",
+        label_visibility="collapsed",
     )
 
 with c2:
-    st.markdown("<div class='var-label'>🌱 VARIEDAD(ES)</div>", unsafe_allow_html=True)
+    st.markdown("<div class='param-label'>🌱 VARIEDAD(ES)</div>", unsafe_allow_html=True)
     if len(cultivos_seleccionados) == 0:
         n_vg = len(st.session_state["variedades_globales_checked"])
         lbl_vg = f"{n_vg} seleccionada(s)" if n_vg > 0 else "Todas las variedades"
@@ -277,47 +277,13 @@ with c2:
         )
 
 with c3:
-    estado_input = st.selectbox("📍 ESTADO", lista_estados)
+    st.markdown("<div class='param-label'>📍 ESTADO</div>", unsafe_allow_html=True)
+    estado_input = st.selectbox("ESTADO", lista_estados, label_visibility="collapsed")
+
 with c4:
-    municipio_input = st.text_input("🏘️ MUNICIPIO", placeholder="Ej: Ahome, Guasave...")
-
-# Selector dinámico con casillas de verificación por cultivo cuando hay 2 o más cultivos
-if len(cultivos_seleccionados) > 1:
-    st.caption("🌱 Selecciona las variedades con las casillas para cada cultivo (sin marcar = todas las variedades):")
-    num_cols = min(len(cultivos_seleccionados), 4)
-    for start_idx in range(0, len(cultivos_seleccionados), num_cols):
-        batch = cultivos_seleccionados[start_idx : start_idx + num_cols]
-        var_cols = st.columns(len(batch))
-        for col_ui, cult in zip(var_cols, batch):
-            with col_ui:
-                opciones_var = mapa_cultivo_variedades.get(cult, [])
-                if opciones_var:
-                    sel_m = set(st.session_state["variedades_checked_map"].get(cult, []))
-                    lbl_vm = f"{cult}: {len(sel_m)} var." if sel_m else f"{cult}: Todas"
-                    with st.popover(lbl_vm, use_container_width=True):
-                        busq_vm = st.text_input("Buscar...", key=f"busq_vm_{cult}", placeholder="Filtrar variedad...")
-                        vars_f = [
-                            v_item for v_item in opciones_var
-                            if busq_vm.strip().lower() in v_item.lower()
-                        ] if busq_vm.strip() else opciones_var
-                        with st.container(height=200):
-                            for v_item in vars_f:
-                                marcado = st.checkbox(v_item, value=(v_item in sel_m), key=f"chk_v_{cult}_{v_item}")
-                                if marcado:
-                                    sel_m.add(v_item)
-                                else:
-                                    sel_m.discard(v_item)
-                        st.session_state["variedades_checked_map"][cult] = sorted(sel_m)
-                    variedades_por_cultivo[cult] = st.session_state["variedades_checked_map"][cult]
-                else:
-                    variedades_por_cultivo[cult] = []
-                    st.text_input(
-                        f"Variedades de {cult}",
-                        value="Sin variedades registradas",
-                        disabled=True,
-                        key=f"var_none_{cult}",
-                    )
-
+    st.markdown("<div class='param-label'>🏘️ MUNICIPIO</div>", unsafe_allow_html=True)
+    municipio_input = st.text_input("MUNICIPIO", placeholder="Ej: Ahome, Guasave...", label_visibility="collapsed")
+    
 c5, c6, c7, c8 = st.columns(4)
 with c5:
     ciclos = st.multiselect("🌤️ CICLO", lista_ciclos_db, default=[])
