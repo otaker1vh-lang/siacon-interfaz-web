@@ -6,6 +6,7 @@ from plotly.subplots import make_subplots
 import requests
 import json
 import io
+import unicodedata
 
 # -----------------------------------------------------------------------------
 # 1. CONFIGURACIÓN Y ESTILOS
@@ -54,21 +55,47 @@ conn = st.connection("supabase", type="sql", ttl=3600)
 def cargar_catalogos():
     try:
         estados = ["Todos"] + conn.query("SELECT DISTINCT nomestado FROM cat_estado ORDER BY nomestado")["nomestado"].tolist()
-        cultivos = ["Todos"] + conn.query("SELECT DISTINCT nomcultivo FROM cat_cultivo ORDER BY nomcultivo")["nomcultivo"].tolist()
-        variedades = ["Todas"] + conn.query("SELECT DISTINCT nomvariedad FROM cat_variedad ORDER BY nomvariedad")["nomvariedad"].tolist()
+        cultivos = conn.query("SELECT DISTINCT nomcultivo FROM cat_cultivo ORDER BY nomcultivo")["nomcultivo"].tolist()
+        variedades = conn.query("SELECT DISTINCT nomvariedad FROM cat_variedad ORDER BY nomvariedad")["nomvariedad"].tolist()
         ciclos_db = conn.query("SELECT DISTINCT nomciclo FROM cat_ciclo ORDER BY nomciclo")["nomciclo"].tolist()
         modalidades_db = conn.query("SELECT DISTINCT nommodalidad FROM cat_modalidad ORDER BY nommodalidad")["nommodalidad"].tolist()
-        return estados, cultivos, variedades, ciclos_db, modalidades_db
+
+        df_cv = conn.query("""
+            SELECT DISTINCT c.nomcultivo, v.nomvariedad
+            FROM cat_cultivo c
+            JOIN cat_variedad v ON c.idcultivo = v.idcultivo
+            WHERE v.nomvariedad IS NOT NULL AND TRIM(v.nomvariedad) <> ''
+            ORDER BY c.nomcultivo, v.nomvariedad
+        """)
+        mapa_cv = {}
+        if not df_cv.empty:
+            for cult, grp in df_cv.groupby("nomcultivo"):
+                mapa_cv[cult] = sorted(grp["nomvariedad"].dropna().unique().tolist())
+
+        return estados, cultivos, variedades, ciclos_db, modalidades_db, mapa_cv
     except Exception:
         return (
-            ["Todos", "Sinaloa", "Sonora", "Michoacán", "Jalisco", "Zacatecas"], 
-            ["Todos", "Maíz grano", "Frijol", "Sorgo grano", "Trigo grano"], 
-            ["Todas", "Blanco", "Amarillo"],
+            ["Todos", "Sinaloa", "Sonora", "Michoacán", "Jalisco", "Zacatecas"],
+            ["Maíz grano", "Frijol", "Sorgo grano", "Trigo grano"],
+            ["Blanco", "Amarillo", "Negro", "Pinto"],
             ["Otoño-Invierno", "Primavera-Verano", "Perennes"],
-            ["Riego", "Temporal"]
+            ["Riego", "Temporal"],
+            {
+                "Maíz grano": ["Amarillo", "Blanco"],
+                "Frijol": ["Negro", "Pinto"],
+                "Sorgo grano": ["Sin clasificar"],
+                "Trigo grano": ["Cristalino", "Panificable"],
+            },
         )
 
-lista_estados, lista_cultivos, lista_variedades, lista_ciclos_db, lista_modalidades_db = cargar_catalogos()
+(
+    lista_estados,
+    lista_cultivos,
+    lista_variedades,
+    lista_ciclos_db,
+    lista_modalidades_db,
+    mapa_cultivo_variedades,
+) = cargar_catalogos()
 
 @st.cache_data(show_spinner=False)
 def cargar_mapas_geojson():
@@ -76,7 +103,8 @@ def cargar_mapas_geojson():
         for i, feature in enumerate(geojson_data.get('features', [])):
             feature['id'] = str(i)
             geom = feature.get('geometry')
-            if not geom: continue
+            if not geom:
+                continue
             g_type = geom.get('type')
             coords = geom.get('coordinates', [])
             if g_type == 'Polygon':
@@ -98,41 +126,101 @@ def cargar_mapas_geojson():
 geo_estados_data, geo_municipios_data = cargar_mapas_geojson()
 
 columnas_metricas = {
-    "Producción": "volumenproduccion", 
-    "Superficie sembrada": "sembrada", 
+    "Producción": "volumenproduccion",
+    "Superficie sembrada": "sembrada",
     "Superficie cosechada": "cosechada",
-    "Superficie siniestrada": "siniestrada", 
-    "Rendimiento": "rendimiento", 
+    "Superficie siniestrada": "siniestrada",
+    "Rendimiento": "rendimiento",
     "Valor de la producción": "valorproduccion",
     "Precio medio rural": "preciomediorural",
     "Índice de siniestralidad": "indice_siniestralidad"
 }
 
 unidades_metricas = {
-    "Producción": "ton", 
-    "Superficie sembrada": "ha", 
+    "Producción": "ton",
+    "Superficie sembrada": "ha",
     "Superficie cosechada": "ha",
-    "Superficie siniestrada": "ha", 
-    "Rendimiento": "ton/ha", 
+    "Superficie siniestrada": "ha",
+    "Rendimiento": "ton/ha",
     "Valor de la producción": "miles de pesos",
     "Precio medio rural": "$/ton",
     "Índice de siniestralidad": "%"
 }
 
+METRICAS_PROMEDIO = {"Rendimiento", "Precio medio rural", "Índice de siniestralidad"}
+
 # -----------------------------------------------------------------------------
-# 3. SECCIÓN 1: FILTROS E INTERFAZ
+# 3. SECCIÓN 1: FILTROS E INTERFAZ (MÚLTIPLES CULTIVOS Y VARIEDADES)
 # -----------------------------------------------------------------------------
 st.markdown("<h4 style='color: #d4af37 !important;'>1. Parámetros</h4>", unsafe_allow_html=True)
 
+variedades_por_cultivo = {}
+variedades_globales = []
+
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    cultivo_input = st.selectbox("🌾 CULTIVO", lista_cultivos, index=lista_cultivos.index("Maíz grano") if "Maíz grano" in lista_cultivos else 0)
+    default_cultivos = ["Maíz grano"] if "Maíz grano" in lista_cultivos else []
+    cultivos_seleccionados = st.multiselect(
+        "🌾 CULTIVO(S)",
+        lista_cultivos,
+        default=default_cultivos,
+        placeholder="Todos los cultivos",
+    )
 with c2:
-    variedad_input = st.selectbox("🌱 VARIEDAD", lista_variedades)
+    if len(cultivos_seleccionados) == 0:
+        variedades_globales = st.multiselect(
+            "🌱 VARIEDAD(ES)",
+            lista_variedades,
+            default=[],
+            placeholder="Todas las variedades",
+        )
+    elif len(cultivos_seleccionados) == 1:
+        cultivo_unico = cultivos_seleccionados[0]
+        opciones_var = mapa_cultivo_variedades.get(cultivo_unico, lista_variedades)
+        variedades_por_cultivo[cultivo_unico] = st.multiselect(
+            f"🌱 VARIEDAD(ES) — {cultivo_unico}",
+            opciones_var,
+            default=[],
+            placeholder="Todas las variedades",
+            key=f"var_single_{cultivo_unico}",
+        )
+    else:
+        st.text_input(
+            "🌱 VARIEDAD(ES)",
+            value=f"Configura abajo ({len(cultivos_seleccionados)} cultivos)",
+            disabled=True,
+        )
 with c3:
     estado_input = st.selectbox("📍 ESTADO", lista_estados)
 with c4:
     municipio_input = st.text_input("🏘️ MUNICIPIO", placeholder="Ej: Ahome, Guasave...")
+
+# Selector dinámico de variedades por cada cultivo cuando hay 2 o más cultivos seleccionados
+if len(cultivos_seleccionados) > 1:
+    st.caption("🌱 Selecciona las variedades deseadas para cada cultivo (deja vacío para incluir todas sus variedades):")
+    num_cols = min(len(cultivos_seleccionados), 4)
+    for start_idx in range(0, len(cultivos_seleccionados), num_cols):
+        batch = cultivos_seleccionados[start_idx : start_idx + num_cols]
+        var_cols = st.columns(len(batch))
+        for col_ui, cult in zip(var_cols, batch):
+            with col_ui:
+                opciones_var = mapa_cultivo_variedades.get(cult, [])
+                if opciones_var:
+                    variedades_por_cultivo[cult] = st.multiselect(
+                        f"Variedades de {cult}",
+                        opciones_var,
+                        default=[],
+                        placeholder="Todas las variedades",
+                        key=f"var_multi_{cult}",
+                    )
+                else:
+                    variedades_por_cultivo[cult] = []
+                    st.text_input(
+                        f"Variedades de {cult}",
+                        value="Sin variedades registradas",
+                        disabled=True,
+                        key=f"var_none_{cult}",
+                    )
 
 c5, c6, c7, c8 = st.columns(4)
 with c5:
@@ -147,6 +235,7 @@ with c8:
 st.markdown("---")
 
 datos_disponibles = False
+df = pd.DataFrame()
 
 # -----------------------------------------------------------------------------
 # 4. CAPA DE VISUALIZACIÓN INMEDIATA (DASHBOARD)
@@ -155,7 +244,7 @@ if not metricas_seleccionadas:
     st.warning("⚠️ Selecciona al menos una métrica para visualizar los datos.")
 elif len(metricas_seleccionadas) > 2:
     st.warning("⚠️ Para una mejor visualización, se recomienda seleccionar un máximo de 2 métricas simultáneas.")
-elif cultivo_input:
+else:
     select_metrics = []
     for m_label in metricas_seleccionadas:
         col_db = columnas_metricas[m_label]
@@ -163,7 +252,7 @@ elif cultivo_input:
             select_metrics.append(f"AVG(a.{col_db}) as {col_db}")
         else:
             select_metrics.append(f"SUM(a.{col_db}) as {col_db}")
-    
+
     metrics_sql = ", ".join(select_metrics)
 
     query = f"""
@@ -182,20 +271,41 @@ elif cultivo_input:
     WHERE a.anio BETWEEN :anio_inicio AND :anio_fin
     """
     params = {"anio_inicio": anios[0], "anio_fin": anios[1]}
-    
-    if cultivo_input != "Todos":
-        query += " AND c.nomcultivo ILIKE :cultivo"
-        params["cultivo"] = f"%{cultivo_input}%"
-    if variedad_input != "Todas":
-        query += " AND v.nomvariedad ILIKE :variedad"
-        params["variedad"] = f"%{variedad_input}%"
+
+    # Filtro combinado de múltiples cultivos y sus variedades específicas
+    if cultivos_seleccionados:
+        cultivo_or_clauses = []
+        for c_idx, cult in enumerate(cultivos_seleccionados):
+            c_key = f"cult_{c_idx}"
+            params[c_key] = cult
+            cult_cond = f"c.nomcultivo ILIKE :{c_key}"
+
+            vars_cult = variedades_por_cultivo.get(cult, [])
+            if vars_cult:
+                var_or_clauses = []
+                for v_idx, var in enumerate(vars_cult):
+                    v_key = f"var_{c_idx}_{v_idx}"
+                    params[v_key] = var
+                    var_or_clauses.append(f"v.nomvariedad ILIKE :{v_key}")
+                cultivo_or_clauses.append(f"({cult_cond} AND ({' OR '.join(var_or_clauses)}))")
+            else:
+                cultivo_or_clauses.append(f"({cult_cond})")
+        query += f" AND ({' OR '.join(cultivo_or_clauses)})"
+    elif variedades_globales:
+        var_global_clauses = []
+        for v_idx, var in enumerate(variedades_globales):
+            v_key = f"var_g_{v_idx}"
+            params[v_key] = var
+            var_global_clauses.append(f"v.nomvariedad ILIKE :{v_key}")
+        query += f" AND ({' OR '.join(var_global_clauses)})"
+
     if estado_input != "Todos" and estado_input.lower() not in ["nacional"]:
         query += " AND e.nomestado ILIKE :estado"
         params["estado"] = f"%{estado_input}%"
     if municipio_input:
         query += " AND m.nommunicipio ILIKE :municipio"
         params["municipio"] = f"%{municipio_input}%"
-        
+
     if ciclos:
         ciclo_conditions = []
         for idx, cic in enumerate(ciclos):
@@ -203,7 +313,7 @@ elif cultivo_input:
             ciclo_conditions.append(f"ci.nomciclo ILIKE :{key}")
             params[key] = f"%{cic}%"
         query += f" AND ({' OR '.join(ciclo_conditions)})"
-        
+
     if modalidades:
         mod_conditions = []
         for idx, mod in enumerate(modalidades):
@@ -211,62 +321,123 @@ elif cultivo_input:
             mod_conditions.append(f"mo.nommodalidad ILIKE :{key}")
             params[key] = f"%{mod}%"
         query += f" AND ({' OR '.join(mod_conditions)})"
-        
+
     query += " GROUP BY a.anio, e.nomestado, m.nommunicipio ORDER BY a.anio"
 
     try:
         df = conn.query(query, params=params)
-        
+
         if not df.empty:
-            datos_disponibles = True 
+            datos_disponibles = True
             cols_to_plot = []
             for m_label in metricas_seleccionadas:
                 col_db = columnas_metricas[m_label]
                 df[m_label] = pd.to_numeric(df[col_db], errors='coerce').fillna(0)
                 cols_to_plot.append(m_label)
-            
+
+            agg_funcs = {m: ("mean" if m in METRICAS_PROMEDIO else "sum") for m in cols_to_plot}
             ultimo_anio = df["anio"].max()
-            
+
             g_col1, g_col2 = st.columns([2, 1])
-            
+
             with g_col1:
-                st.markdown(f"### 📈 Evolución Temporal")
-                df_plot_line = df.groupby("anio")[cols_to_plot].sum().reset_index()
-                
+                st.markdown("### 📈 Evolución Temporal")
+                df_plot_line = df.groupby("anio", as_index=False).agg(agg_funcs)
+
                 if len(cols_to_plot) == 2:
                     fig_line = make_subplots(specs=[[{"secondary_y": True}]])
                     fig_line.add_trace(
-                        go.Scatter(x=df_plot_line["anio"], y=df_plot_line[cols_to_plot[0]], name=cols_to_plot[0], mode="lines+markers", line=dict(width=3, color="#d4af37")),
+                        go.Scatter(
+                            x=df_plot_line["anio"],
+                            y=df_plot_line[cols_to_plot[0]],
+                            name=cols_to_plot[0],
+                            mode="lines+markers+text",
+                            text=df_plot_line[cols_to_plot[0]],
+                            texttemplate="%{text:,.0f}",
+                            textposition="top center",
+                            textfont=dict(color="#ffffff", size=11),
+                            line=dict(width=3, color="#d4af37"),
+                        ),
                         secondary_y=False,
                     )
                     fig_line.add_trace(
-                        go.Scatter(x=df_plot_line["anio"], y=df_plot_line[cols_to_plot[1]], name=cols_to_plot[1], mode="lines+markers", line=dict(width=3, color="#00ACC1")),
+                        go.Scatter(
+                            x=df_plot_line["anio"],
+                            y=df_plot_line[cols_to_plot[1]],
+                            name=cols_to_plot[1],
+                            mode="lines+markers+text",
+                            text=df_plot_line[cols_to_plot[1]],
+                            texttemplate="%{text:,.0f}",
+                            textposition="bottom center",
+                            textfont=dict(color="#ffffff", size=11),
+                            line=dict(width=3, color="#00ACC1"),
+                        ),
                         secondary_y=True,
                     )
-                    fig_line.update_yaxes(title_text=f"<b>{cols_to_plot[0]}</b>", secondary_y=False, title_font=dict(color="#d4af37"))
-                    fig_line.update_yaxes(title_text=f"<b>{cols_to_plot[1]}</b>", secondary_y=True, title_font=dict(color="#00ACC1"))
+                    fig_line.update_yaxes(
+                        title_text=f"<b>{cols_to_plot[0]}</b>",
+                        secondary_y=False,
+                        title_font=dict(color="#ffffff"),
+                        tickfont=dict(color="#ffffff"),
+                        gridcolor="rgba(255, 255, 255, 0.12)",
+                    )
+                    fig_line.update_yaxes(
+                        title_text=f"<b>{cols_to_plot[1]}</b>",
+                        secondary_y=True,
+                        title_font=dict(color="#ffffff"),
+                        tickfont=dict(color="#ffffff"),
+                        showgrid=False,
+                    )
                 else:
-                    fig_line = px.line(df_plot_line, x="anio", y=cols_to_plot[0], markers=True)
-                    fig_line.update_traces(line=dict(width=3, color="#d4af37"))
-                
+                    fig_line = px.line(
+                        df_plot_line,
+                        x="anio",
+                        y=cols_to_plot[0],
+                        markers=True,
+                        text=cols_to_plot[0],
+                    )
+                    fig_line.update_traces(
+                        line=dict(width=3, color="#d4af37"),
+                        texttemplate="%{text:,.2f}",
+                        textposition="top center",
+                        textfont=dict(color="#ffffff", size=11),
+                    )
+                    fig_line.update_yaxes(
+                        title_font=dict(color="#ffffff"),
+                        tickfont=dict(color="#ffffff"),
+                        gridcolor="rgba(255, 255, 255, 0.12)",
+                    )
+
                 fig_line.update_layout(
-                    template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                    hovermode="x unified", font=dict(color="#8b9bb4"),
-                    xaxis_title="Año", margin=dict(l=20, r=20, t=20, b=20)
+                    template="plotly_dark",
+                    plot_bgcolor="#0b1325",
+                    paper_bgcolor="#0b1325",
+                    hovermode="x unified",
+                    font=dict(color="#ffffff"),
+                    legend=dict(font=dict(color="#ffffff")),
+                    hoverlabel=dict(bgcolor="#1e293b", font=dict(color="#ffffff")),
+                    xaxis=dict(
+                        title=dict(text="Año", font=dict(color="#ffffff")),
+                        tickfont=dict(color="#ffffff"),
+                        gridcolor="rgba(255, 255, 255, 0.12)",
+                        dtick=1,
+                    ),
+                    margin=dict(l=20, r=20, t=30, b=20),
                 )
-                st.plotly_chart(fig_line, use_container_width=True)
-                
+                st.plotly_chart(fig_line, use_container_width=True, theme=None)
+
             with g_col2:
                 for metrica_activa in cols_to_plot:
                     unidad = unidades_metricas.get(metrica_activa, "")
                     st.markdown(f"### 📊 Top {metrica_activa} ({unidad}) - {ultimo_anio}")
-                    
+
                     df_last = df[df["anio"] == ultimo_anio]
                     agrupacion = "municipio" if estado_input != "Todos" else "estado"
-                    
+                    op_top = "mean" if metrica_activa in METRICAS_PROMEDIO else "sum"
+
                     df_bar = (
                         df_last.groupby(agrupacion, as_index=False)[metrica_activa]
-                        .sum()
+                        .agg(op_top)
                         .sort_values(metrica_activa, ascending=False)
                         .head(10)
                     )
@@ -278,41 +449,61 @@ elif cultivo_input:
                     ]
                     max_bar = float(df_bar[metrica_activa].max()) if not df_bar.empty else 0.0
                     fig_bar = px.bar(
-                        df_bar, x=metrica_activa, y=agrupacion, orientation="h",
-                        color=metrica_activa, color_continuous_scale=escala_top,
+                        df_bar,
+                        x=metrica_activa,
+                        y=agrupacion,
+                        orientation="h",
+                        color=metrica_activa,
+                        color_continuous_scale=escala_top,
                         range_color=(0, max_bar if max_bar > 0 else 1),
-                        text=metrica_activa
+                        text=metrica_activa,
                     )
                     fig_bar.update_traces(
-                        texttemplate="%{text:,.2f}", textposition="outside",
-                        cliponaxis=False, marker_line_width=0,
-                        hovertemplate="%{y}<br>%{x:,.2f}<extra></extra>"
+                        texttemplate="%{text:,.2f}",
+                        textposition="outside",
+                        textfont=dict(color="#ffffff", size=12),
+                        cliponaxis=False,
+                        marker_line_width=0,
+                        hovertemplate="%{y}<br>%{x:,.2f}<extra></extra>",
                     )
                     fig_bar.update_layout(
-                        template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                        xaxis_title="", yaxis_title="", showlegend=False,
+                        template="plotly_dark",
+                        plot_bgcolor="#0b1325",
+                        paper_bgcolor="#0b1325",
+                        font=dict(color="#ffffff"),
+                        hoverlabel=dict(bgcolor="#1e293b", font=dict(color="#ffffff")),
+                        xaxis=dict(
+                            title="",
+                            tickfont=dict(color="#ffffff"),
+                            gridcolor="rgba(255, 255, 255, 0.12)",
+                        ),
+                        yaxis=dict(
+                            title="",
+                            autorange="reversed",
+                            tickfont=dict(color="#ffffff", size=12),
+                        ),
+                        showlegend=False,
                         coloraxis_showscale=False,
-                        margin=dict(l=10, r=65, t=15, b=20),
-                        yaxis=dict(autorange="reversed"),
-                        height=280 if len(cols_to_plot) > 1 else 450
+                        margin=dict(l=10, r=95, t=15, b=20),
+                        height=280 if len(cols_to_plot) > 1 else 450,
                     )
-                    st.plotly_chart(fig_bar, use_container_width=True)
-                
+                    st.plotly_chart(fig_bar, use_container_width=True, theme=None)
+
             st.markdown("### 📋 Resumen Detallado por Variable y Variación Anual")
-            df_resumen = df.groupby("anio")[cols_to_plot].sum().reset_index().sort_values("anio")
-            
+            df_resumen = df.groupby("anio", as_index=False).agg(agg_funcs).sort_values("anio")
+
             cols_metric_cards = st.columns(len(cols_to_plot))
             for idx, m_label in enumerate(cols_to_plot):
                 with cols_metric_cards[idx]:
                     with st.container(border=True):
                         st.markdown(f"#### 📊 {m_label.upper()}")
                         st.markdown("---")
-                        
+
                         val_anterior = None
                         for _, row in df_resumen.iterrows():
                             val_actual = row[m_label]
                             anio_actual = int(row["anio"])
-                            
+
                             if val_anterior is not None and val_anterior != 0:
                                 var_pct = ((val_actual - val_anterior) / abs(val_anterior)) * 100
                                 if var_pct > 0:
@@ -323,9 +514,9 @@ elif cultivo_input:
                                     badge = "<span style='color: #94a3b8; font-weight: 600; margin-left: 6px;'>0.0%</span>"
                             else:
                                 badge = "<span style='color: #94a3b8; font-weight: 600; margin-left: 6px;'>Base</span>"
-                                
+
                             val_anterior = val_actual
-                            
+
                             fila_html = f"""
                             <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px;'>
                                 <span style='color: #8b9bb4; font-weight: bold;'>Año {anio_actual}:</span>
@@ -335,7 +526,7 @@ elif cultivo_input:
                             </div>
                             """
                             st.markdown(fila_html, unsafe_allow_html=True)
-                
+
         else:
             st.info("No se encontraron registros en la Base de Datos para esta combinación exacta de filtros.")
     except Exception as e:
@@ -353,7 +544,7 @@ c9, c10, c11, c12 = st.columns(4)
 with c9:
     nivel = st.selectbox("🌐 NIVEL DE MAPEO", ["Municipal", "Estatal"], index=0)
 with c10:
-    st.write("") 
+    st.write("")
     generar_mapa = st.checkbox("🗺️ GENERAR MAPA", value=True)
 with c11:
     anios_mapa = st.multiselect("📅 AÑOS MAPA", [str(y) for y in range(2003, 2026)], default=["2024"], disabled=not generar_mapa)
@@ -382,47 +573,45 @@ if btn_mapa_rapido:
     else:
         with st.spinner("🗺️ Renderizando mapas..."):
             st.markdown("---")
-            
+
             for anio_mapa_str in sorted(anios_mapa):
                 anio_mapa = int(anio_mapa_str)
                 df_mapa_anio = df[df['anio'] == anio_mapa]
-                
+
                 if df_mapa_anio.empty:
                     st.warning(f"No hay datos registrados para el año {anio_mapa} con estos filtros.")
                     continue
-                    
+
                 for metrica_activa in metricas_seleccionadas:
                     with st.container():
                         unidad = unidades_metricas.get(metrica_activa, "")
                         titulo_mapa = f"🗺️ Distribución de {metrica_activa} ({unidad}) - {anio_mapa}"
-                        
+
                         st.markdown(f"<h3 style='text-align: center; color: #e2e8f0; margin-bottom: 20px;'>{titulo_mapa}</h3>", unsafe_allow_html=True)
-                        
+
                         geojson_usar = geo_estados_data if nivel == "Estatal" else geo_municipios_data
                         columna_df = "estado" if nivel == "Estatal" else "municipio"
-                        
+
                         group_cols = [columna_df, "estado"] if nivel == "Municipal" else [columna_df]
-                        
-                        df_agrupado = df_mapa_anio.groupby(group_cols)[metrica_activa].sum().reset_index()
+                        op_map = "mean" if metrica_activa in METRICAS_PROMEDIO else "sum"
+
+                        df_agrupado = df_mapa_anio.groupby(group_cols)[metrica_activa].agg(op_map).reset_index()
                         df_agrupado = df_agrupado[~df_agrupado[columna_df].isin(["Nacional", "General"])]
-                        
-                        # Función auxiliar para estandarizar nombres de estados y evitar omisiones en el merge
+
                         def limpiar_estado(nombre_estado):
-                            if not isinstance(nombre_estado, str): return ""
+                            if not isinstance(nombre_estado, str):
+                                return ""
                             n = nombre_estado.lower()
-                            import unicodedata
                             n = ''.join(c for c in unicodedata.normalize('NFD', n) if unicodedata.category(c) != 'Mn')
                             n = n.replace("veracruz de ignacio de la llave", "veracruz")
                             n = n.replace("coahuila de zaragoza", "coahuila")
                             n = n.replace("michoacan de ocampo", "michoacan")
                             n = n.replace("estado de mexico", "mexico")
                             return n.strip()
-                        
-                        # Estandarizar la columna 'estado' del DataFrame original para que cruce correctamente
+
                         if nivel == "Municipal" and "estado" in df_agrupado.columns:
                             df_agrupado["estado_limpio"] = df_agrupado["estado"].apply(limpiar_estado)
 
-                        # Crear diccionario para mapear el CVE_ENT del GeoJSON al nombre de estado del GeoJSON
                         mapa_estados = {}
                         if nivel == "Municipal" and geo_estados_data:
                             for f_est in geo_estados_data['features']:
@@ -430,28 +619,26 @@ if btn_mapa_rapido:
                                 nom = f_est['properties'].get('NOMGEO') or f_est['properties'].get('NOM_ENT')
                                 if cve and nom:
                                     mapa_estados[cve] = nom
-                                    
+
                         geo_records = []
                         for f in geojson_usar['features']:
                             record = {"id": f['id'], columna_df: f['properties'].get('NOMGEO', '')}
-                            
-                            # Extraemos el estado para cruzar
+
                             if nivel == "Municipal":
                                 cve_ent = f['properties'].get('CVE_ENT') or (f['properties'].get('CVEGEO', '')[:2] if len(f['properties'].get('CVEGEO', '')) >= 2 else None)
                                 estado_geo = mapa_estados.get(cve_ent, "")
                                 record['estado_geo'] = estado_geo
                                 record['estado_limpio'] = limpiar_estado(estado_geo)
-                                    
+
                             geo_records.append(record)
-                            
+
                         df_all = pd.DataFrame(geo_records)
-                        
-                        # Realizamos el merge usando Municipio Y la versión limpia del Estado
+
                         if nivel == "Municipal" and "estado_limpio" in df_all.columns and "estado_limpio" in df_agrupado.columns:
                             df_plot_map = pd.merge(df_all, df_agrupado, on=[columna_df, "estado_limpio"], how='left').fillna({metrica_activa: 0})
                         else:
                             df_plot_map = pd.merge(df_all, df_agrupado, on=columna_df, how='left').fillna({metrica_activa: 0})
-                        
+
                         valores_positivos = pd.to_numeric(df_plot_map[metrica_activa], errors="coerce").fillna(0)
                         valores_positivos = valores_positivos[valores_positivos > 0]
                         limite_color = float(valores_positivos.quantile(0.98)) if not valores_positivos.empty else 1.0
@@ -461,7 +648,7 @@ if btn_mapa_rapido:
                             fig_mapa = px.choropleth(
                                 df_plot_map,
                                 geojson=geojson_usar,
-                                locations='id', 
+                                locations='id',
                                 color=metrica_activa,
                                 color_continuous_scale=[
                                     [0.00, "#f1f5f9"],
@@ -479,7 +666,7 @@ if btn_mapa_rapido:
 
                             if nivel == "Municipal":
                                 fig_mapa.update_traces(marker_line_width=0.1, marker_line_color='rgba(255, 255, 255, 0.2)')
-                                
+
                                 estados_nombres = [f['properties'].get('NOMGEO', '') for f in geo_estados_data['features']]
                                 fig_mapa.add_trace(
                                     go.Choropleth(
@@ -488,80 +675,82 @@ if btn_mapa_rapido:
                                         featureidkey="properties.NOMGEO",
                                         z=[0] * len(estados_nombres),
                                         colorscale=[[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0)']],
-                                        marker_line_width=1.0,      
-                                        marker_line_color='rgba(30, 41, 59, 0.4)', # CAMBIO 1: Opacidad al 40% para el color oscuro
+                                        marker_line_width=1.0,
+                                        marker_line_color='rgba(30, 41, 59, 0.4)',
                                         showscale=False,
                                         hoverinfo='skip'
                                     )
                                 )
                             else:
                                 fig_mapa.update_traces(marker_line_width=0.8, marker_line_color='rgba(255, 255, 255, 0.5)')
-                            
+
                             df_top = pd.DataFrame()
                             if tipo_etiqueta != "Ocultar":
                                 df_top = df_plot_map[df_plot_map[metrica_activa] > 0].sort_values(metrica_activa, ascending=False).drop_duplicates(subset=[columna_df]).head(10)
                                 lats, lons, texts = [], [], []
-                                
+
                                 for _, row in df_top.iterrows():
                                     val_num = row[metrica_activa]
                                     nombre_display = f"{row[columna_df]}, {row['estado']}" if nivel == "Municipal" and pd.notna(row.get('estado')) else str(row[columna_df])
                                     txt = f"{nombre_display}: {val_num:,.2f} {unidad}"
-                                        
+
                                     for f in geojson_usar['features']:
                                         if f['id'] == row['id']:
                                             geom = f['geometry']
                                             if geom:
                                                 all_lons, all_lats = [], []
-                                                
+
                                                 def extract_points(coords_list):
-                                                    if not coords_list: return
+                                                    if not coords_list:
+                                                        return
                                                     if isinstance(coords_list[0], (int, float)):
                                                         all_lons.append(coords_list[0])
                                                         all_lats.append(coords_list[1])
                                                     else:
                                                         for item in coords_list:
                                                             extract_points(item)
-                                                            
+
                                                 extract_points(geom.get('coordinates', []))
                                                 if all_lons and all_lats:
                                                     lons.append((min(all_lons) + max(all_lons)) / 2)
                                                     lats.append((min(all_lats) + max(all_lats)) / 2)
                                                     texts.append(txt)
                                             break
-                                            
+
                                 if lats and lons:
                                     fig_mapa.add_scattergeo(
-                                        lon=lons, lat=lats, 
+                                        lon=lons, lat=lats,
                                         hovertext=texts,
                                         mode="markers",
                                         marker=dict(size=5, color="#ef4444", line=dict(width=1, color="#ffffff")),
                                         name="Top 10"
                                     )
-                            
+
                             fig_mapa.update_geos(
-                                fitbounds="locations", 
-                                visible=False, 
+                                fitbounds="locations",
+                                visible=False,
                                 projection_type="mercator",
                                 bgcolor='rgba(0,0,0,0)'
                             )
-                            
+
                             fig_mapa.update_layout(
-                                height=380, # CAMBIO 2: Reducción de altura a 380px para forzar el marco rectangular
-                                margin={"r":0, "t":0, "l":0, "b":0},
+                                height=380,
+                                margin={"r": 0, "t": 0, "l": 0, "b": 0},
                                 paper_bgcolor="#0b1325",
                                 plot_bgcolor="#0b1325",
+                                font=dict(color="#ffffff"),
                                 geo=dict(bgcolor='rgba(0,0,0,0)')
                             )
-                            
+
                             map_col, table_col = st.columns([4.5, 1.5])
-                            
+
                             with map_col:
-                                st.plotly_chart(fig_mapa, use_container_width=True)
-                                
+                                st.plotly_chart(fig_mapa, use_container_width=True, theme=None)
+
                                 buffer = io.StringIO()
                                 fig_mapa.write_html(buffer, include_plotlyjs='cdn')
                                 html_bytes = buffer.getvalue().encode('utf-8')
-                                
+
                                 st.download_button(
                                     label=f"⬇️ Descargar Mapa de {metrica_activa} ({anio_mapa})",
                                     data=html_bytes,
@@ -570,24 +759,24 @@ if btn_mapa_rapido:
                                     key=f"descarga_mapa_{metrica_activa}_{anio_mapa}",
                                     use_container_width=True
                                 )
-                                
+
                             with table_col:
                                 if tipo_etiqueta != "Ocultar" and not df_top.empty:
                                     st.markdown(f"#### 🏆 Top 10 {columna_df.capitalize()}")
-                                    
+
                                     df_top_table = df_top.copy()
                                     if nivel == "Municipal" and "estado" in df_top_table.columns:
                                         df_top_table[columna_df] = df_top_table.apply(
-                                            lambda r: f"{r[columna_df]}, {r['estado']}" if pd.notna(r.get("estado")) else r[columna_df], 
+                                            lambda r: f"{r[columna_df]}, {r['estado']}" if pd.notna(r.get("estado")) else r[columna_df],
                                             axis=1
                                         )
-                                        
+
                                     df_top_table = df_top_table[[columna_df, metrica_activa]]
                                     df_top_table = df_top_table.sort_values(
                                         metrica_activa, ascending=False
                                     ).reset_index(drop=True)
                                     df_top_table.insert(0, "Lugar", [f"#{i}" for i in range(1, len(df_top_table) + 1)])
-                                    
+
                                     col_metrica_name = f"{metrica_activa}\n({unidad})"
                                     df_top_table.rename(
                                         columns={
@@ -595,11 +784,10 @@ if btn_mapa_rapido:
                                             metrica_activa: col_metrica_name
                                         }, inplace=True
                                     )
-                                    
+
                                     max_top = float(df_top_table[col_metrica_name].max()) if not df_top_table.empty else 0.0
                                     max_top = max(max_top, 1e-9)
-                                    
-                                    # CAMBIO 3: Fuente más pequeña (9px) y propiedades para doble fila sin barra de desplazamiento
+
                                     st.dataframe(
                                         df_top_table.style
                                         .format({col_metrica_name: "{:,.2f}"})
@@ -610,14 +798,14 @@ if btn_mapa_rapido:
                                         )
                                         .set_properties(
                                             subset=[col_metrica_name],
-                                            **{"color": "#0b1325", "font-weight": "bold", "font-size": "9px", "padding": "3px"}
+                                            **{"color": "#ffffff", "font-weight": "bold", "font-size": "9px", "padding": "3px"}
                                         )
                                         .set_properties(
                                             subset=[columna_df.capitalize()],
-                                            **{"font-size": "9px", "padding": "3px"}
+                                            **{"color": "#ffffff", "font-size": "9px", "padding": "3px"}
                                         )
                                         .set_table_styles([
-                                            {'selector': 'th', 'props': [('font-size', '9px'), ('white-space', 'normal'), ('word-wrap', 'break-word'), ('max-width', '75px'), ('text-align', 'center')]},
+                                            {'selector': 'th', 'props': [('font-size', '9px'), ('white-space', 'normal'), ('word-wrap', 'break-word'), ('max-width', '75px'), ('text-align', 'center'), ('color', '#ffffff')]},
                                             {'selector': 'td', 'props': [('font-size', '9px')]}
                                         ]),
                                         hide_index=True,
@@ -626,10 +814,10 @@ if btn_mapa_rapido:
                                     )
                                 else:
                                     st.write("")
-                                    
+
                         except Exception as e:
                             st.error(f"Error renderizando el mapa geoespacial: {e}")
-                        
+
                         st.markdown("<br><hr>", unsafe_allow_html=True)
 
 # ----------------- ANÁLISIS PROFUNDO (CLOUD RUN) -----------------
@@ -640,30 +828,46 @@ if btn_ia_completo:
         rango_txt = f"del año {anios[0]} al {anios[1]}"
         cobertura = estado_input if estado_input != "Todos" else "Nacional"
         metricas_agente = ", ".join(metricas_seleccionadas)
-        
-        prompt_agente = f"Genera un reporte de {metricas_agente.lower()} del cultivo {cultivo_input}"
-        if variedad_input != "Todas": prompt_agente += f" variedad {variedad_input}"
+
+        if cultivos_seleccionados:
+            partes_cv = []
+            for cult in cultivos_seleccionados:
+                v_list = variedades_por_cultivo.get(cult, [])
+                if v_list:
+                    partes_cv.append(f"{cult} (variedades: {', '.join(v_list)})")
+                else:
+                    partes_cv.append(f"{cult} (todas las variedades)")
+            cultivo_txt = "; ".join(partes_cv)
+            prompt_agente = f"Genera un reporte de {metricas_agente.lower()} para los cultivos y variedades: {cultivo_txt}"
+        else:
+            prompt_agente = f"Genera un reporte de {metricas_agente.lower()} para todos los cultivos"
+            if variedades_globales:
+                prompt_agente += f" con variedades {', '.join(variedades_globales)}"
+
         prompt_agente += f" en cobertura {cobertura}."
-        if municipio_input: prompt_agente += f" Filtra estrictamente por el municipio {municipio_input}."
-        if ciclos: prompt_agente += f" Ciclos: {', '.join(ciclos)}."
-        if modalidades: prompt_agente += f" Modalidad: {', '.join(modalidades)}."
-        
+        if municipio_input:
+            prompt_agente += f" Filtra estrictamente por el municipio {municipio_input}."
+        if ciclos:
+            prompt_agente += f" Ciclos: {', '.join(ciclos)}."
+        if modalidades:
+            prompt_agente += f" Modalidad: {', '.join(modalidades)}."
+
         prompt_agente += f" {rango_txt}. Nivel requerido para el reporte: {nivel.lower()}."
         prompt_agente += " Exporta a excel y devuelve el Análisis Agroclimático textual."
-        
+
         with st.spinner("🧠 El Agente SIACON está analizando el clima, sequía y generando el reporte..."):
             try:
                 respuesta = requests.post(API_URL, json={"pregunta": prompt_agente}, timeout=900)
                 datos = respuesta.json()
-                
+
                 if datos.get("ok"):
                     archivos = datos.get("archivos", [])
                     texto_respuesta = datos.get("respuesta", "")
-                    
+
                     documentos = [f for f in archivos if f.lower().endswith((".xlsx", ".txt"))]
-                    
+
                     res_col1, res_col2 = st.columns([1, 1.2])
-                    
+
                     with res_col1:
                         st.markdown("### 📥 Descargar Matrices de Excel")
                         for doc in documentos:
@@ -674,7 +878,7 @@ if btn_ia_completo:
                                     label=f"⬇️ {nombre_doc}", data=doc_bytes, file_name=nombre_doc,
                                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True
                                 )
-                                
+
                     with res_col2:
                         st.markdown("### 🧠 Reporte Agroclimático Ejecutivo")
                         if "ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO" in texto_respuesta:
