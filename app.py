@@ -27,6 +27,7 @@ st.markdown("""
     .stMultiSelect span[data-baseweb="tag"] span { color: #ffffff !important; }
     div[role="listbox"] { background-color: #1e293b !important; }
     div[role="option"] { color: #ffffff !important; }
+    div[data-testid="stPopover"] > button { background-color: #1e293b !important; color: #ffffff !important; border: 1px solid #334155 !important; width: 100%; justify-content: space-between; }
     
     /* Botón Mapa Personalizado */
     button[kind="secondary"] {
@@ -150,54 +151,130 @@ unidades_metricas = {
 METRICAS_PROMEDIO = {"Rendimiento", "Precio medio rural", "Índice de siniestralidad"}
 
 # -----------------------------------------------------------------------------
-# 3. SECCIÓN 1: FILTROS E INTERFAZ (MÚLTIPLES CULTIVOS Y VARIEDADES)
+# 3. SECCIÓN 1: FILTROS CON CASILLAS DE VERIFICACIÓN (CULTIVOS Y VARIEDADES)
 # -----------------------------------------------------------------------------
 st.markdown("<h4 style='color: #d4af37 !important;'>1. Parámetros</h4>", unsafe_allow_html=True)
+
+# Inicializar selección por defecto en session_state
+if "cultivos_checked" not in st.session_state:
+    st.session_state["cultivos_checked"] = ["Maíz grano"] if "Maíz grano" in lista_cultivos else []
+if "variedades_checked_map" not in st.session_state:
+    st.session_state["variedades_checked_map"] = {}
+if "variedades_globales_checked" not in st.session_state:
+    st.session_state["variedades_globales_checked"] = []
 
 variedades_por_cultivo = {}
 variedades_globales = []
 
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    default_cultivos = ["Maíz grano"] if "Maíz grano" in lista_cultivos else []
-    cultivos_seleccionados = st.multiselect(
-        "🌾 CULTIVO(S)",
-        lista_cultivos,
-        default=default_cultivos,
-        placeholder="Todos los cultivos",
+    st.markdown("<label style='font-size: 14px; font-weight: 500;'>🌾 CULTIVO(S)</label>", unsafe_allow_html=True)
+    n_cult_sel = len(st.session_state["cultivos_checked"])
+    lbl_cult = (
+        f"{n_cult_sel} seleccionado(s)"
+        if n_cult_sel > 0
+        else "Todos los cultivos"
     )
+    with st.popover(lbl_cult, use_container_width=True):
+        busq_cult = st.text_input("Buscar cultivo...", key="busq_cultivo_chk", placeholder="Ej: Maíz, Frijol...")
+        col_all_c, col_clr_c = st.columns(2)
+        if col_clr_c.button("Limpiar", key="clr_cultivos", use_container_width=True):
+            st.session_state["cultivos_checked"] = []
+            for c_item in lista_cultivos:
+                st.session_state[f"chk_cult_{c_item}"] = False
+            st.rerun()
+
+        cultivos_filtrados = [
+            c_item for c_item in lista_cultivos
+            if busq_cult.strip().lower() in c_item.lower()
+        ] if busq_cult.strip() else lista_cultivos
+
+        seleccionados_actuales = set(st.session_state["cultivos_checked"])
+        with st.container(height=240):
+            for c_item in cultivos_filtrados:
+                key_c = f"chk_cult_{c_item}"
+                val_inicial = c_item in seleccionados_actuales
+                marcado = st.checkbox(c_item, value=val_inicial, key=key_c)
+                if marcado:
+                    seleccionados_actuales.add(c_item)
+                else:
+                    seleccionados_actuales.discard(c_item)
+
+        st.session_state["cultivos_checked"] = sorted(seleccionados_actuales)
+
+    cultivos_seleccionados = st.session_state["cultivos_checked"]
+    if cultivos_seleccionados:
+        resumen_c = ", ".join(cultivos_seleccionados[:3]) + (f" (+{len(cultivos_seleccionados)-3})" if len(cultivos_seleccionados) > 3 else "")
+        st.caption(f"Seleccionados: {resumen_c}")
+
 with c2:
+    st.markdown("<label style='font-size: 14px; font-weight: 500;'>🌱 VARIEDAD(ES)</label>", unsafe_allow_html=True)
     if len(cultivos_seleccionados) == 0:
-        variedades_globales = st.multiselect(
-            "🌱 VARIEDAD(ES)",
-            lista_variedades,
-            default=[],
-            placeholder="Todas las variedades",
-        )
+        n_vg = len(st.session_state["variedades_globales_checked"])
+        lbl_vg = f"{n_vg} seleccionada(s)" if n_vg > 0 else "Todas las variedades"
+        with st.popover(lbl_vg, use_container_width=True):
+            busq_vg = st.text_input("Buscar variedad...", key="busq_var_global", placeholder="Ej: Blanco, Negro...")
+            if st.button("Limpiar", key="clr_var_global", use_container_width=True):
+                st.session_state["variedades_globales_checked"] = []
+                for v_item in lista_variedades:
+                    st.session_state[f"chk_vg_{v_item}"] = False
+                st.rerun()
+            vars_filtradas = [
+                v_item for v_item in lista_variedades
+                if busq_vg.strip().lower() in v_item.lower()
+            ] if busq_vg.strip() else lista_variedades
+            sel_vg = set(st.session_state["variedades_globales_checked"])
+            with st.container(height=240):
+                for v_item in vars_filtradas:
+                    marcado = st.checkbox(v_item, value=(v_item in sel_vg), key=f"chk_vg_{v_item}")
+                    if marcado:
+                        sel_vg.add(v_item)
+                    else:
+                        sel_vg.discard(v_item)
+            st.session_state["variedades_globales_checked"] = sorted(sel_vg)
+        variedades_globales = st.session_state["variedades_globales_checked"]
     elif len(cultivos_seleccionados) == 1:
         cultivo_unico = cultivos_seleccionados[0]
         opciones_var = mapa_cultivo_variedades.get(cultivo_unico, lista_variedades)
-        variedades_por_cultivo[cultivo_unico] = st.multiselect(
-            f"🌱 VARIEDAD(ES) — {cultivo_unico}",
-            opciones_var,
-            default=[],
-            placeholder="Todas las variedades",
-            key=f"var_single_{cultivo_unico}",
-        )
+        sel_u = set(st.session_state["variedades_checked_map"].get(cultivo_unico, []))
+        lbl_vu = f"{len(sel_u)} seleccionada(s)" if sel_u else f"Todas ({cultivo_unico})"
+        with st.popover(lbl_vu, use_container_width=True):
+            busq_vu = st.text_input("Buscar variedad...", key=f"busq_vu_{cultivo_unico}", placeholder="Ej: Blanco, Amarillo...")
+            if st.button("Limpiar", key=f"clr_vu_{cultivo_unico}", use_container_width=True):
+                st.session_state["variedades_checked_map"][cultivo_unico] = []
+                for v_item in opciones_var:
+                    st.session_state[f"chk_v_{cultivo_unico}_{v_item}"] = False
+                st.rerun()
+            vars_filtradas = [
+                v_item for v_item in opciones_var
+                if busq_vu.strip().lower() in v_item.lower()
+            ] if busq_vu.strip() else opciones_var
+            with st.container(height=240):
+                for v_item in vars_filtradas:
+                    marcado = st.checkbox(v_item, value=(v_item in sel_u), key=f"chk_v_{cultivo_unico}_{v_item}")
+                    if marcado:
+                        sel_u.add(v_item)
+                    else:
+                        sel_u.discard(v_item)
+            st.session_state["variedades_checked_map"][cultivo_unico] = sorted(sel_u)
+        variedades_por_cultivo[cultivo_unico] = st.session_state["variedades_checked_map"][cultivo_unico]
+        if variedades_por_cultivo[cultivo_unico]:
+            st.caption(f"Variedades: {', '.join(variedades_por_cultivo[cultivo_unico][:3])}")
     else:
         st.text_input(
-            "🌱 VARIEDAD(ES)",
+            "Variedades múltiples",
             value=f"Configura abajo ({len(cultivos_seleccionados)} cultivos)",
             disabled=True,
+            label_visibility="collapsed",
         )
 with c3:
     estado_input = st.selectbox("📍 ESTADO", lista_estados)
 with c4:
     municipio_input = st.text_input("🏘️ MUNICIPIO", placeholder="Ej: Ahome, Guasave...")
 
-# Selector dinámico de variedades por cada cultivo cuando hay 2 o más cultivos seleccionados
+# Selector dinámico con casillas de verificación por cultivo cuando hay 2 o más cultivos
 if len(cultivos_seleccionados) > 1:
-    st.caption("🌱 Selecciona las variedades deseadas para cada cultivo (deja vacío para incluir todas sus variedades):")
+    st.caption("🌱 Selecciona las variedades con las casillas para cada cultivo (sin marcar = todas las variedades):")
     num_cols = min(len(cultivos_seleccionados), 4)
     for start_idx in range(0, len(cultivos_seleccionados), num_cols):
         batch = cultivos_seleccionados[start_idx : start_idx + num_cols]
@@ -206,13 +283,28 @@ if len(cultivos_seleccionados) > 1:
             with col_ui:
                 opciones_var = mapa_cultivo_variedades.get(cult, [])
                 if opciones_var:
-                    variedades_por_cultivo[cult] = st.multiselect(
-                        f"Variedades de {cult}",
-                        opciones_var,
-                        default=[],
-                        placeholder="Todas las variedades",
-                        key=f"var_multi_{cult}",
-                    )
+                    sel_m = set(st.session_state["variedades_checked_map"].get(cult, []))
+                    lbl_vm = f"{cult}: {len(sel_m)} var." if sel_m else f"{cult}: Todas"
+                    with st.popover(lbl_vm, use_container_width=True):
+                        busq_vm = st.text_input("Buscar...", key=f"busq_vm_{cult}", placeholder="Filtrar variedad...")
+                        if st.button("Limpiar", key=f"clr_vm_{cult}", use_container_width=True):
+                            st.session_state["variedades_checked_map"][cult] = []
+                            for v_item in opciones_var:
+                                st.session_state[f"chk_v_{cult}_{v_item}"] = False
+                            st.rerun()
+                        vars_f = [
+                            v_item for v_item in opciones_var
+                            if busq_vm.strip().lower() in v_item.lower()
+                        ] if busq_vm.strip() else opciones_var
+                        with st.container(height=200):
+                            for v_item in vars_f:
+                                marcado = st.checkbox(v_item, value=(v_item in sel_m), key=f"chk_v_{cult}_{v_item}")
+                                if marcado:
+                                    sel_m.add(v_item)
+                                else:
+                                    sel_m.discard(v_item)
+                        st.session_state["variedades_checked_map"][cult] = sorted(sel_m)
+                    variedades_por_cultivo[cult] = st.session_state["variedades_checked_map"][cult]
                 else:
                     variedades_por_cultivo[cult] = []
                     st.text_input(
@@ -236,6 +328,18 @@ st.markdown("---")
 
 datos_disponibles = False
 df = pd.DataFrame()
+
+# Configuración de descarga PNG en alta resolución para gráficas
+PLOTLY_PNG_CONFIG_CHART = {
+    "displaylogo": False,
+    "toImageButtonOptions": {
+        "format": "png",
+        "filename": "grafica_siacon",
+        "height": 720,
+        "width": 1280,
+        "scale": 3,
+    },
+}
 
 # -----------------------------------------------------------------------------
 # 4. CAPA DE VISUALIZACIÓN INMEDIATA (DASHBOARD)
@@ -351,12 +455,10 @@ else:
                             x=df_plot_line["anio"],
                             y=df_plot_line[cols_to_plot[0]],
                             name=cols_to_plot[0],
-                            mode="lines+markers+text",
-                            text=df_plot_line[cols_to_plot[0]],
-                            texttemplate="%{text:,.0f}",
-                            textposition="top center",
-                            textfont=dict(color="#ffffff", size=11),
+                            mode="lines+markers",
+                            marker=dict(size=8, color="#d4af37", line=dict(width=1.5, color="#ffffff")),
                             line=dict(width=3, color="#d4af37"),
+                            hovertemplate="%{y:,.2f}<extra>" + cols_to_plot[0] + "</extra>",
                         ),
                         secondary_y=False,
                     )
@@ -365,12 +467,10 @@ else:
                             x=df_plot_line["anio"],
                             y=df_plot_line[cols_to_plot[1]],
                             name=cols_to_plot[1],
-                            mode="lines+markers+text",
-                            text=df_plot_line[cols_to_plot[1]],
-                            texttemplate="%{text:,.0f}",
-                            textposition="bottom center",
-                            textfont=dict(color="#ffffff", size=11),
+                            mode="lines+markers",
+                            marker=dict(size=8, color="#00ACC1", line=dict(width=1.5, color="#ffffff")),
                             line=dict(width=3, color="#00ACC1"),
+                            hovertemplate="%{y:,.2f}<extra>" + cols_to_plot[1] + "</extra>",
                         ),
                         secondary_y=True,
                     )
@@ -379,7 +479,8 @@ else:
                         secondary_y=False,
                         title_font=dict(color="#ffffff"),
                         tickfont=dict(color="#ffffff"),
-                        gridcolor="rgba(255, 255, 255, 0.12)",
+                        showgrid=False,
+                        zeroline=False,
                     )
                     fig_line.update_yaxes(
                         title_text=f"<b>{cols_to_plot[1]}</b>",
@@ -387,6 +488,7 @@ else:
                         title_font=dict(color="#ffffff"),
                         tickfont=dict(color="#ffffff"),
                         showgrid=False,
+                        zeroline=False,
                     )
                 else:
                     fig_line = px.line(
@@ -394,18 +496,17 @@ else:
                         x="anio",
                         y=cols_to_plot[0],
                         markers=True,
-                        text=cols_to_plot[0],
                     )
                     fig_line.update_traces(
                         line=dict(width=3, color="#d4af37"),
-                        texttemplate="%{text:,.2f}",
-                        textposition="top center",
-                        textfont=dict(color="#ffffff", size=11),
+                        marker=dict(size=8, color="#d4af37", line=dict(width=1.5, color="#ffffff")),
+                        hovertemplate="Año %{x}<br>%{y:,.2f}<extra></extra>",
                     )
                     fig_line.update_yaxes(
                         title_font=dict(color="#ffffff"),
                         tickfont=dict(color="#ffffff"),
-                        gridcolor="rgba(255, 255, 255, 0.12)",
+                        showgrid=False,
+                        zeroline=False,
                     )
 
                 fig_line.update_layout(
@@ -419,12 +520,13 @@ else:
                     xaxis=dict(
                         title=dict(text="Año", font=dict(color="#ffffff")),
                         tickfont=dict(color="#ffffff"),
-                        gridcolor="rgba(255, 255, 255, 0.12)",
+                        showgrid=False,
+                        zeroline=False,
                         dtick=1,
                     ),
-                    margin=dict(l=20, r=20, t=30, b=20),
+                    margin=dict(l=20, r=20, t=25, b=20),
                 )
-                st.plotly_chart(fig_line, use_container_width=True, theme=None)
+                st.plotly_chart(fig_line, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART)
 
             with g_col2:
                 for metrica_activa in cols_to_plot:
@@ -475,19 +577,22 @@ else:
                         xaxis=dict(
                             title="",
                             tickfont=dict(color="#ffffff"),
-                            gridcolor="rgba(255, 255, 255, 0.12)",
+                            showgrid=False,
+                            zeroline=False,
                         ),
                         yaxis=dict(
                             title="",
                             autorange="reversed",
                             tickfont=dict(color="#ffffff", size=12),
+                            showgrid=False,
+                            zeroline=False,
                         ),
                         showlegend=False,
                         coloraxis_showscale=False,
                         margin=dict(l=10, r=95, t=15, b=20),
                         height=280 if len(cols_to_plot) > 1 else 450,
                     )
-                    st.plotly_chart(fig_bar, use_container_width=True, theme=None)
+                    st.plotly_chart(fig_bar, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART)
 
             st.markdown("### 📋 Resumen Detallado por Variable y Variación Anual")
             df_resumen = df.groupby("anio", as_index=False).agg(agg_funcs).sort_values("anio")
@@ -726,33 +831,60 @@ if btn_mapa_rapido:
                                         name="Top 10"
                                     )
 
+                            # Encuadre panorámico rectangular de la República Mexicana
                             fig_mapa.update_geos(
-                                fitbounds="locations",
                                 visible=False,
                                 projection_type="mercator",
-                                bgcolor='rgba(0,0,0,0)'
+                                lonaxis_range=[-118.5, -86.0],
+                                lataxis_range=[14.0, 33.2],
+                                bgcolor='rgba(0,0,0,0)',
                             )
 
                             fig_mapa.update_layout(
-                                height=380,
-                                margin={"r": 0, "t": 0, "l": 0, "b": 0},
+                                height=520,
+                                margin={"r": 10, "t": 10, "l": 10, "b": 10},
                                 paper_bgcolor="#0b1325",
                                 plot_bgcolor="#0b1325",
                                 font=dict(color="#ffffff"),
-                                geo=dict(bgcolor='rgba(0,0,0,0)')
+                                geo=dict(
+                                    bgcolor='rgba(0,0,0,0)',
+                                    domain=dict(x=[0.0, 1.0], y=[0.0, 1.0]),
+                                ),
+                                coloraxis_colorbar=dict(
+                                    title=dict(text=unidad, font=dict(color="#ffffff")),
+                                    tickfont=dict(color="#ffffff"),
+                                    len=0.75,
+                                    thickness=14,
+                                ),
                             )
 
-                            map_col, table_col = st.columns([4.5, 1.5])
+                            plotly_map_config = {
+                                "displaylogo": False,
+                                "toImageButtonOptions": {
+                                    "format": "png",
+                                    "filename": f"mapa_{metrica_activa.lower().replace(' ', '_')}_{anio_mapa}",
+                                    "height": 900,
+                                    "width": 1600,
+                                    "scale": 3,
+                                },
+                            }
+
+                            map_col, table_col = st.columns([4.8, 1.4])
 
                             with map_col:
-                                st.plotly_chart(fig_mapa, use_container_width=True, theme=None)
+                                st.plotly_chart(
+                                    fig_mapa,
+                                    use_container_width=True,
+                                    theme=None,
+                                    config=plotly_map_config,
+                                )
 
                                 buffer = io.StringIO()
-                                fig_mapa.write_html(buffer, include_plotlyjs='cdn')
+                                fig_mapa.write_html(buffer, include_plotlyjs='cdn', config=plotly_map_config)
                                 html_bytes = buffer.getvalue().encode('utf-8')
 
                                 st.download_button(
-                                    label=f"⬇️ Descargar Mapa de {metrica_activa} ({anio_mapa})",
+                                    label=f"⬇️ Descargar Mapa Interactivo de {metrica_activa} ({anio_mapa})",
                                     data=html_bytes,
                                     file_name=f"mapa_{metrica_activa.lower().replace(' ', '_')}_{anio_mapa}.html",
                                     mime="text/html",
@@ -798,19 +930,19 @@ if btn_mapa_rapido:
                                         )
                                         .set_properties(
                                             subset=[col_metrica_name],
-                                            **{"color": "#ffffff", "font-weight": "bold", "font-size": "9px", "padding": "3px"}
+                                            **{"color": "#0b1325", "font-weight": "bold", "font-size": "9px", "padding": "3px"}
                                         )
                                         .set_properties(
                                             subset=[columna_df.capitalize()],
-                                            **{"color": "#ffffff", "font-size": "9px", "padding": "3px"}
+                                            **{"color": "#0b1325", "font-size": "9px", "padding": "3px"}
                                         )
                                         .set_table_styles([
-                                            {'selector': 'th', 'props': [('font-size', '9px'), ('white-space', 'normal'), ('word-wrap', 'break-word'), ('max-width', '75px'), ('text-align', 'center'), ('color', '#ffffff')]},
+                                            {'selector': 'th', 'props': [('font-size', '9px'), ('white-space', 'normal'), ('word-wrap', 'break-word'), ('max-width', '75px'), ('text-align', 'center'), ('color', '#0b1325')]},
                                             {'selector': 'td', 'props': [('font-size', '9px')]}
                                         ]),
                                         hide_index=True,
                                         use_container_width=True,
-                                        height=min(400, 35 * (len(df_top_table) + 1))
+                                        height=min(420, 36 * (len(df_top_table) + 1))
                                     )
                                 else:
                                     st.write("")
