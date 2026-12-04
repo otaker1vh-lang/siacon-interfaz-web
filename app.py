@@ -20,7 +20,14 @@ st.markdown("""
     .main-title { color: #ffffff !important; font-size: 26px; font-weight: 700; margin-bottom: 2px; }
     .subtitle { color: #8b9bb4 !important; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px; }
     
-    .stSelectbox > div > div, .stMultiSelect > div > div, .stTextInput > div > div { background-color: #1e293b !important; border: 1px solid #334155 !important; }
+    /* Misma altura (40px) para Cultivo(s), Estado y Municipio */
+    .stSelectbox > div > div,
+    .stMultiSelect > div > div,
+    .stTextInput > div > div {
+        background-color: #1e293b !important;
+        border: 1px solid #334155 !important;
+        min-height: 40px !important;
+    }
     input[type="text"] { color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; }
     .stSelectbox div[data-baseweb="select"] div, .stMultiSelect div[data-baseweb="select"] div { color: #ffffff !important; }
     .stMultiSelect span[data-baseweb="tag"] { background-color: #2E7D32 !important; color: #ffffff !important; }
@@ -28,13 +35,16 @@ st.markdown("""
     div[role="listbox"] { background-color: #1e293b !important; }
     div[role="option"] { color: #ffffff !important; }
 
-    /* Popover de Variedades: fondo oscuro, letras blancas y misma altura */
+    /* Popover de Variedades: fondo oscuro, letras blancas y misma altura (40px) */
     div[data-testid="stPopover"] > button {
         background-color: #1e293b !important;
         color: #ffffff !important;
         border: 1px solid #334155 !important;
         width: 100%;
+        height: 40px !important;
         min-height: 40px !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
         justify-content: space-between;
     }
     div[data-testid="stPopover"] > button p,
@@ -53,14 +63,20 @@ st.markdown("""
     div[data-testid="stPopoverBody"] span {
         color: #ffffff !important;
     }
-    /* Alineación vertical de la etiqueta VARIEDAD(ES) con los demás campos */
+
+    /* Alineación exacta de VARIEDAD(ES) con los demás campos */
     .var-label {
         font-size: 14px;
         font-weight: 400;
+        line-height: 1.5rem;
+        min-height: 1.5rem;
         color: #e2e8f0 !important;
-        margin-bottom: -14px !important;
-        padding-top: 2px;
+        margin: 0 !important;
+        padding: 0 !important;
         display: block;
+    }
+    div[data-testid="stVerticalBlock"] > div:has(.var-label) + div {
+        margin-top: -12px !important;
     }
     
     /* Botón Mapa Personalizado */
