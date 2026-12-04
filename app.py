@@ -69,7 +69,8 @@ st.markdown("""
         font-size: 14px;
         font-weight: 500;
         color: #e2e8f0 !important;
-        margin-bottom: -10px !important;
+        margin-bottom: 4px !important;
+        padding-bottom: 2px !important;
         display: block;
     }
 
@@ -283,7 +284,7 @@ with c3:
 with c4:
     st.markdown("<div class='param-label'>🏘️ MUNICIPIO</div>", unsafe_allow_html=True)
     municipio_input = st.text_input("MUNICIPIO", placeholder="Ej: Ahome, Guasave...", label_visibility="collapsed")
-    
+
 c5, c6, c7, c8 = st.columns(4)
 with c5:
     ciclos = st.multiselect("🌤️ CICLO", lista_ciclos_db, default=[])
