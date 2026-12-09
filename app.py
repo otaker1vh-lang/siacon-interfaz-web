@@ -333,6 +333,8 @@ else:
     query = f"""
     SELECT 
         a.anio, 
+        COALESCE(c.nomcultivo, 'Sin cultivo') as cultivo,
+        COALESCE(v.nomvariedad, 'Sin variedad') as variedad,
         COALESCE(e.nomestado, 'Nacional') as estado,
         COALESCE(m.nommunicipio, 'General') as municipio,
         {metrics_sql}
@@ -397,7 +399,7 @@ else:
             params[key] = f"%{mod}%"
         query += f" AND ({' OR '.join(mod_conditions)})"
 
-    query += " GROUP BY a.anio, e.nomestado, m.nommunicipio ORDER BY a.anio"
+    query += " GROUP BY a.anio, c.nomcultivo, v.nomvariedad, e.nomestado, m.nommunicipio ORDER BY a.anio"
 
     try:
         df = conn.query(query, params=params)
@@ -602,6 +604,118 @@ else:
                             </div>
                             """
                             st.markdown(fila_html, unsafe_allow_html=True)
+            # -----------------------------------------------------------------
+            # GRÁFICA DE SANKEY POR VARIABLE (CULTIVO -> VARIEDAD -> ESTADO -> MUNICIPIOS)
+            # -----------------------------------------------------------------
+            st.markdown("### 🔀 Flujo de Distribución (Sankey): Cultivo → Variedad → Estado → Municipios Principales")
+
+            sk_c1, sk_c2 = st.columns([1, 1])
+            with sk_c1:
+                anios_disponibles_sk = sorted(df["anio"].dropna().unique().tolist(), reverse=True)
+                opciones_anio_sk = [f"Último año ({int(ultimo_anio)})", "Todos los años del rango"] + [str(int(a)) for a in anios_disponibles_sk]
+                anio_sankey_sel = st.selectbox("📅 Año para el Sankey", opciones_anio_sk, key="sankey_anio_sel")
+            with sk_c2:
+                top_n_mun_sk = st.slider("🏘️ Cantidad de municipios principales", min_value=5, max_value=25, value=10, step=1, key="sankey_top_n")
+
+            if anio_sankey_sel == "Todos los años del rango":
+                df_sk_base = df.copy()
+                sufijo_anio_sk = f"{anios[0]}-{anios[1]}"
+            elif anio_sankey_sel.startswith("Último año"):
+                df_sk_base = df[df["anio"] == ultimo_anio].copy()
+                sufijo_anio_sk = str(int(ultimo_anio))
+            else:
+                anio_elegido_sk = int(anio_sankey_sel)
+                df_sk_base = df[df["anio"] == anio_elegido_sk].copy()
+                sufijo_anio_sk = str(anio_elegido_sk)
+
+            for metrica_activa in cols_to_plot:
+                unidad = unidades_metricas.get(metrica_activa, "")
+                op_sk = "mean" if metrica_activa in METRICAS_PROMEDIO else "sum"
+
+                df_m = df_sk_base[df_sk_base[metrica_activa] > 0].copy()
+                df_m = df_m[~df_m["municipio"].isin(["General", "Nacional"])]
+
+                if df_m.empty:
+                    st.info(f"Sin datos positivos para construir el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
+                    continue
+
+                # Identificar solo los municipios principales para esta métrica
+                top_muns_df = (
+                    df_m.groupby(["estado", "municipio"], as_index=False)[metrica_activa]
+                    .agg(op_sk)
+                    .sort_values(metrica_activa, ascending=False)
+                    .head(top_n_mun_sk)
+                )
+                top_muns_keys = set(zip(top_muns_df["estado"], top_muns_df["municipio"]))
+                df_m = df_m[df_m.apply(lambda r: (r["estado"], r["municipio"]) in top_muns_keys, axis=1)].copy()
+
+                # Etiquetas internas con prefijo para evitar colisiones de nombres entre niveles
+                df_m["n_cult"] = "C|" + df_m["cultivo"].astype(str)
+                df_m["n_var"] = "V|" + df_m["variedad"].astype(str)
+                df_m["n_est"] = "E|" + df_m["estado"].astype(str)
+                df_m["n_mun"] = "M|" + df_m["municipio"].astype(str) + " (" + df_m["estado"].astype(str).str[:3] + ".)"
+
+                # Enlaces por nivel: Cultivo -> Variedad -> Estado -> Municipio
+                l1 = df_m.groupby(["n_cult", "n_var"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_cult": "src", "n_var": "tgt", metrica_activa: "val"})
+                l2 = df_m.groupby(["n_var", "n_est"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_var": "src", "n_est": "tgt", metrica_activa: "val"})
+                l3 = df_m.groupby(["n_est", "n_mun"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_est": "src", "n_mun": "tgt", metrica_activa: "val"})
+
+                links_df = pd.concat([l1, l2, l3], ignore_index=True)
+                links_df = links_df[links_df["val"] > 0]
+
+                nodos_unicos = list(dict.fromkeys(links_df["src"].tolist() + links_df["tgt"].tolist()))
+                idx_map = {n: i for i, n in enumerate(nodos_unicos)}
+
+                colores_nivel = {
+                    "C": "#2E7D32",  # Cultivo (Verde)
+                    "V": "#d4af37",  # Variedad (Dorado)
+                    "E": "#00ACC1",  # Estado (Cian)
+                    "M": "#38bdf8",  # Municipio (Azul claro)
+                }
+                node_labels = [n.split("|", 1)[1] for n in nodos_unicos]
+                node_colors = [colores_nivel.get(n.split("|", 1)[0], "#64748b") for n in nodos_unicos]
+
+                fig_sankey = go.Figure(
+                    data=[
+                        go.Sankey(
+                            arrangement="snap",
+                            node=dict(
+                                pad=16,
+                                thickness=18,
+                                line=dict(color="#0b1325", width=0.8),
+                                label=node_labels,
+                                color=node_colors,
+                                hovertemplate="%{label}<br>Total: %{value:,.2f} " + unidad + "<extra></extra>",
+                            ),
+                            link=dict(
+                                source=[idx_map[s] for s in links_df["src"]],
+                                target=[idx_map[t] for t in links_df["tgt"]],
+                                value=links_df["val"].tolist(),
+                                color="rgba(148, 163, 184, 0.28)",
+                                hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad + "<extra></extra>",
+                            ),
+                        )
+                    ]
+                )
+
+                fig_sankey.update_layout(
+                    title=dict(
+                        text=f"Sankey de {metrica_activa} ({unidad}) — {sufijo_anio_sk} (Top {len(top_muns_keys)} municipios)",
+                        font=dict(color="#ffffff", size=16),
+                    ),
+                    font=dict(color="#ffffff", size=12),
+                    paper_bgcolor="#0b1325",
+                    plot_bgcolor="#0b1325",
+                    margin=dict(l=15, r=15, t=45, b=15),
+                    height=460,
+                )
+
+                st.plotly_chart(
+                    fig_sankey,
+                    use_container_width=True,
+                    theme=None,
+                    config=PLOTLY_PNG_CONFIG_CHART,
+                )
 
         else:
             st.info("No se encontraron registros en la Base de Datos para esta combinación exacta de filtros.")
