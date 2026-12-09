@@ -64,7 +64,7 @@ st.markdown("""
         color: #ffffff !important;
     }
 
-    /* Alineación exacta de VARIEDAD(ES) con los demás campos */
+    /* Alineación exacta de etiquetas de parámetros */
     .param-label {
         font-size: 14px;
         font-weight: 500;
@@ -72,10 +72,6 @@ st.markdown("""
         margin-bottom: 4px !important;
         padding-bottom: 2px !important;
         display: block;
-    }
-
-    div[data-testid="stVerticalBlock"] > div:has(.var-label) + div {
-        margin-top: -12px !important;
     }
     
     /* Botón Mapa Personalizado */
@@ -285,6 +281,43 @@ with c4:
     st.markdown("<div class='param-label'>🏘️ MUNICIPIO</div>", unsafe_allow_html=True)
     municipio_input = st.text_input("MUNICIPIO", placeholder="Ej: Ahome, Guasave...", label_visibility="collapsed")
 
+# Selector dinámico con casillas de verificación por cultivo cuando hay 2 o más cultivos
+if len(cultivos_seleccionados) > 1:
+    st.caption("🌱 Selecciona las variedades con las casillas para cada cultivo (sin marcar = todas las variedades):")
+    num_cols = min(len(cultivos_seleccionados), 4)
+    for start_idx in range(0, len(cultivos_seleccionados), num_cols):
+        batch = cultivos_seleccionados[start_idx : start_idx + num_cols]
+        var_cols = st.columns(len(batch))
+        for col_ui, cult in zip(var_cols, batch):
+            with col_ui:
+                opciones_var = mapa_cultivo_variedades.get(cult, [])
+                if opciones_var:
+                    sel_m = set(st.session_state["variedades_checked_map"].get(cult, []))
+                    lbl_vm = f"{cult}: {len(sel_m)} var." if sel_m else f"{cult}: Todas"
+                    with st.popover(lbl_vm, use_container_width=True):
+                        busq_vm = st.text_input("Buscar...", key=f"busq_vm_{cult}", placeholder="Filtrar variedad...")
+                        vars_f = [
+                            v_item for v_item in opciones_var
+                            if busq_vm.strip().lower() in v_item.lower()
+                        ] if busq_vm.strip() else opciones_var
+                        with st.container(height=200):
+                            for v_item in vars_f:
+                                marcado = st.checkbox(v_item, value=(v_item in sel_m), key=f"chk_v_{cult}_{v_item}")
+                                if marcado:
+                                    sel_m.add(v_item)
+                                else:
+                                    sel_m.discard(v_item)
+                        st.session_state["variedades_checked_map"][cult] = sorted(sel_m)
+                    variedades_por_cultivo[cult] = st.session_state["variedades_checked_map"][cult]
+                else:
+                    variedades_por_cultivo[cult] = []
+                    st.text_input(
+                        f"Variedades de {cult}",
+                        value="Sin variedades registradas",
+                        disabled=True,
+                        key=f"var_none_{cult}",
+                    )
+
 c5, c6, c7, c8 = st.columns(4)
 with c5:
     ciclos = st.multiselect("🌤️ CICLO", lista_ciclos_db, default=[])
@@ -415,10 +448,17 @@ else:
             agg_funcs = {m: ("mean" if m in METRICAS_PROMEDIO else "sum") for m in cols_to_plot}
             ultimo_anio = df["anio"].max()
 
+            if "sankey_anio_clic" not in st.session_state:
+                st.session_state["sankey_anio_clic"] = None
+
+            # Contenedor superior donde aparecerá el Sankey al dar clic en un año de Evolución Temporal
+            sankey_superior_placeholder = st.container()
+
             g_col1, g_col2 = st.columns([2, 1])
 
             with g_col1:
                 st.markdown("### 📈 Evolución Temporal")
+                st.caption("💡 Haz clic en cualquier punto (año) de la gráfica para desplegar su diagrama de Sankey arriba.")
                 df_plot_line = df.groupby("anio", as_index=False).agg(agg_funcs)
 
                 if len(cols_to_plot) == 2:
@@ -429,7 +469,7 @@ else:
                             y=df_plot_line[cols_to_plot[0]],
                             name=cols_to_plot[0],
                             mode="lines+markers",
-                            marker=dict(size=8, color="#d4af37", line=dict(width=1.5, color="#ffffff")),
+                            marker=dict(size=9, color="#d4af37", line=dict(width=1.5, color="#ffffff")),
                             line=dict(width=3, color="#d4af37"),
                             hovertemplate="%{y:,.2f}<extra>" + cols_to_plot[0] + "</extra>",
                         ),
@@ -441,7 +481,7 @@ else:
                             y=df_plot_line[cols_to_plot[1]],
                             name=cols_to_plot[1],
                             mode="lines+markers",
-                            marker=dict(size=8, color="#00ACC1", line=dict(width=1.5, color="#ffffff")),
+                            marker=dict(size=9, color="#00ACC1", line=dict(width=1.5, color="#ffffff")),
                             line=dict(width=3, color="#00ACC1"),
                             hovertemplate="%{y:,.2f}<extra>" + cols_to_plot[1] + "</extra>",
                         ),
@@ -472,7 +512,7 @@ else:
                     )
                     fig_line.update_traces(
                         line=dict(width=3, color="#d4af37"),
-                        marker=dict(size=8, color="#d4af37", line=dict(width=1.5, color="#ffffff")),
+                        marker=dict(size=9, color="#d4af37", line=dict(width=1.5, color="#ffffff")),
                         hovertemplate="Año %{x}<br>%{y:,.2f}<extra></extra>",
                     )
                     fig_line.update_yaxes(
@@ -499,7 +539,33 @@ else:
                     ),
                     margin=dict(l=20, r=20, t=25, b=20),
                 )
-                st.plotly_chart(fig_line, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART)
+
+                # Detectar clic en un año para proyectar el Sankey en el contenedor superior
+                try:
+                    ev_line = st.plotly_chart(
+                        fig_line,
+                        use_container_width=True,
+                        theme=None,
+                        config=PLOTLY_PNG_CONFIG_CHART,
+                        on_select="rerun",
+                        selection_mode="points",
+                        key="evolucion_temporal_chart",
+                    )
+                    if ev_line and isinstance(ev_line, dict):
+                        pts_line = ev_line.get("selection", {}).get("points", [])
+                        if pts_line and pts_line[0].get("x") is not None:
+                            anio_clic_nuevo = int(pts_line[0]["x"])
+                            if st.session_state["sankey_anio_clic"] != anio_clic_nuevo:
+                                st.session_state["sankey_anio_clic"] = anio_clic_nuevo
+                                st.rerun()
+                except TypeError:
+                    st.plotly_chart(
+                        fig_line,
+                        use_container_width=True,
+                        theme=None,
+                        config=PLOTLY_PNG_CONFIG_CHART,
+                        key="evolucion_temporal_chart",
+                    )
 
             with g_col2:
                 for metrica_activa in cols_to_plot:
@@ -604,6 +670,7 @@ else:
                             </div>
                             """
                             st.markdown(fila_html, unsafe_allow_html=True)
+
             # -----------------------------------------------------------------
             # GRÁFICA DE SANKEY INTERACTIVA (HASTA NIVEL MUNICIPAL, ORDEN INVERTIBLE Y COLORES DIFERENCIADOS)
             # -----------------------------------------------------------------
@@ -876,6 +943,222 @@ else:
                         config=PLOTLY_PNG_CONFIG_CHART,
                         key=f"sankey_chart_{metrica_activa}",
                     )
+
+            # -----------------------------------------------------------------
+            # PROYECCIÓN DEL SANKEY ARRIBA (AL DAR CLIC EN UN AÑO DE EVOLUCIÓN TEMPORAL)
+            # -----------------------------------------------------------------
+            if st.session_state.get("sankey_anio_clic") is not None:
+                anio_sup = int(st.session_state["sankey_anio_clic"])
+                df_sup_base = df[df["anio"] == anio_sup].copy()
+                with sankey_superior_placeholder:
+                    sup_h1, sup_h2 = st.columns([5, 1])
+                    sup_h1.markdown(f"### 🔀 Desglose Sankey — Año {anio_sup} (desde Evolución Temporal)")
+                    if sup_h2.button("✖️ Cerrar", key="cerrar_sankey_sup", use_container_width=True):
+                        st.session_state["sankey_anio_clic"] = None
+                        st.rerun()
+
+                    for metrica_sup in cols_to_plot:
+                        unidad_sup = unidades_metricas.get(metrica_sup, "")
+                        op_sup = "mean" if metrica_sup in METRICAS_PROMEDIO else "sum"
+                        df_ms = df_sup_base[df_sup_base[metrica_sup] > 0].copy()
+                        df_ms = df_ms[~df_ms["estado"].isin(["Nacional", "General"])]
+                        df_ms = df_ms[~df_ms["municipio"].isin(["General", "Nacional"])]
+
+                        if st.session_state["sankey_focus_var"]:
+                            df_ms = df_ms[df_ms["variedad"] == st.session_state["sankey_focus_var"]].copy()
+                        if st.session_state["sankey_focus_est"]:
+                            df_ms = df_ms[df_ms["estado"] == st.session_state["sankey_focus_est"]].copy()
+
+                        if df_ms.empty:
+                            continue
+
+                        if not st.session_state["sankey_focus_est"]:
+                            top_e_sup = df_ms.groupby("estado", as_index=False)[metrica_sup].agg(op_sup).sort_values(metrica_sup, ascending=False).head(top_n_est_sk)
+                            df_ms = df_ms[df_ms["estado"].isin(set(top_e_sup["estado"].tolist()))].copy()
+
+                        top_m_sup = df_ms.groupby(["estado", "municipio"], as_index=False)[metrica_sup].agg(op_sup).sort_values(metrica_sup, ascending=False).head(top_n_mun_sk)
+                        df_ms = df_ms[df_ms.apply(lambda r: (r["estado"], r["municipio"]) in set(zip(top_m_sup["estado"], top_m_sup["municipio"])), axis=1)].copy()
+
+                        df_ms["n_cult"] = "C|" + df_ms["cultivo"].astype(str)
+                        df_ms["n_var"] = "V|" + df_ms["variedad"].astype(str)
+                        df_ms["n_est"] = "E|" + df_ms["estado"].astype(str)
+                        df_ms["n_mun"] = "M|" + df_ms["municipio"].astype(str) + " (" + df_ms["estado"].astype(str).str[:3] + ".)"
+
+                        if orden_sankey == "Cultivo → Variedad → Estado → Municipio":
+                            nivs_sup = ["n_cult", "n_var", "n_est", "n_mun"]
+                        elif orden_sankey == "Cultivo → Estado → Variedad → Municipio":
+                            nivs_sup = ["n_cult", "n_est", "n_var", "n_mun"]
+                        else:
+                            nivs_sup = ["n_cult", "n_est", "n_mun"]
+
+                        lk_sup = pd.concat(
+                            [
+                                df_ms.groupby([nivs_sup[i], nivs_sup[i + 1]], as_index=False)[metrica_sup]
+                                .agg(op_sup)
+                                .rename(columns={nivs_sup[i]: "src", nivs_sup[i + 1]: "tgt", metrica_sup: "val"})
+                                for i in range(len(nivs_sup) - 1)
+                            ],
+                            ignore_index=True,
+                        )
+                        lk_sup = lk_sup[lk_sup["val"] > 0]
+                        if lk_sup.empty:
+                            continue
+
+                        nodos_s = list(dict.fromkeys(lk_sup["src"].tolist() + lk_sup["tgt"].tolist()))
+                        idx_s = {n: i for i, n in enumerate(nodos_s)}
+                        cnt_s = {"C": 0, "V": 0, "E": 0, "M": 0}
+                        lbl_s, col_s, cmap_s = [], [], {}
+                        for n in nodos_s:
+                            p_s, e_s = n.split("|", 1)
+                            pal_s = paletas_sankey.get(p_s, ["#64748b"])
+                            hx_s = pal_s[cnt_s.get(p_s, 0) % len(pal_s)]
+                            cnt_s[p_s] = cnt_s.get(p_s, 0) + 1
+                            lbl_s.append(e_s)
+                            col_s.append(hx_s)
+                            cmap_s[n] = hx_s
+
+                        fig_sup = go.Figure(
+                            data=[
+                                go.Sankey(
+                                    arrangement="snap",
+                                    node=dict(
+                                        pad=16, thickness=18, line=dict(color="#0b1325", width=1.0),
+                                        label=lbl_s, color=col_s,
+                                        hovertemplate="%{label}<br>Total: %{value:,.2f} " + unidad_sup + "<extra></extra>",
+                                    ),
+                                    link=dict(
+                                        source=[idx_s[s] for s in lk_sup["src"]],
+                                        target=[idx_s[t] for t in lk_sup["tgt"]],
+                                        value=lk_sup["val"].tolist(),
+                                        color=[_hex_to_rgba(cmap_s.get(s, "#94a3b8"), 0.42) for s in lk_sup["src"]],
+                                        hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad_sup + "<extra></extra>",
+                                    ),
+                                )
+                            ]
+                        )
+                        fig_sup.update_layout(
+                            title=dict(text=f"{metrica_sup} ({unidad_sup}) — Año {anio_sup}", font=dict(color="#ffffff", size=15)),
+                            font=dict(color="#ffffff", size=12),
+                            paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
+                            margin=dict(l=15, r=15, t=40, b=15), height=380,
+                        )
+                        st.plotly_chart(fig_sup, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key=f"sankey_sup_{metrica_sup}_{anio_sup}")
+                    st.markdown("---")
+
+            # -----------------------------------------------------------------
+            # SANKEY COMPARATIVO DE 2 AÑOS (ENTRELAZADO POR ESTADO, VARIEDAD O MUNICIPIO)
+            # -----------------------------------------------------------------
+            st.markdown("### ⚖️ Comparativo Visual de 2 Años (Sankey de Variación)")
+            anios_cmp_disp = sorted([int(a) for a in df["anio"].dropna().unique().tolist()])
+
+            if len(anios_cmp_disp) >= 2:
+                cmp_c1, cmp_c2, cmp_c3, cmp_c4 = st.columns(4)
+                with cmp_c1:
+                    anio_cmp_1 = st.selectbox("📅 Año inicial", anios_cmp_disp, index=0, key="sankey_cmp_a1")
+                with cmp_c2:
+                    anio_cmp_2 = st.selectbox("📅 Año final", anios_cmp_disp, index=len(anios_cmp_disp) - 1, key="sankey_cmp_a2")
+                with cmp_c3:
+                    var_cmp_sel = st.selectbox("🔎 Variable a entrelazar", ["Estado", "Variedad", "Municipio"], key="sankey_cmp_var")
+                with cmp_c4:
+                    top_n_cmp = st.slider("🏆 Top elementos", min_value=3, max_value=20, value=10, step=1, key="sankey_cmp_top")
+
+                if anio_cmp_1 == anio_cmp_2:
+                    st.info("Selecciona dos años distintos para visualizar la variación.")
+                else:
+                    col_dim_cmp = var_cmp_sel.lower()
+                    for metrica_cmp in cols_to_plot:
+                        unidad_cmp = unidades_metricas.get(metrica_cmp, "")
+                        op_cmp = "mean" if metrica_cmp in METRICAS_PROMEDIO else "sum"
+
+                        df_c = df[df["anio"].isin([anio_cmp_1, anio_cmp_2])].copy()
+                        df_c = df_c[~df_c[col_dim_cmp].isin(["Nacional", "General"])]
+
+                        if col_dim_cmp == "municipio":
+                            df_c["entidad_cmp"] = df_c["municipio"].astype(str) + " (" + df_c["estado"].astype(str).str[:3] + ".)"
+                        else:
+                            df_c["entidad_cmp"] = df_c[col_dim_cmp].astype(str)
+
+                        piv_c = (
+                            df_c.groupby(["entidad_cmp", "anio"], as_index=False)[metrica_cmp]
+                            .agg(op_cmp)
+                            .pivot_table(index="entidad_cmp", columns="anio", values=metrica_cmp, aggfunc="first", fill_value=0.0)
+                            .reset_index()
+                        )
+                        if anio_cmp_1 not in piv_c.columns:
+                            piv_c[anio_cmp_1] = 0.0
+                        if anio_cmp_2 not in piv_c.columns:
+                            piv_c[anio_cmp_2] = 0.0
+
+                        piv_c["total_ref"] = piv_c[anio_cmp_1] + piv_c[anio_cmp_2]
+                        piv_c = piv_c[piv_c["total_ref"] > 0].sort_values("total_ref", ascending=False).head(top_n_cmp)
+
+                        if piv_c.empty:
+                            st.info(f"Sin datos comparables para {metrica_cmp} entre {anio_cmp_1} y {anio_cmp_2}.")
+                            continue
+
+                        # Nodos: [0]=Año 1, [1..N]=Entidades con % variación, [N+1]=Año 2
+                        nodos_cmp = [f"Año {anio_cmp_1}"]
+                        colores_nodos_cmp = ["#3b82f6"]
+                        sources_cmp, targets_cmp, values_cmp, colores_links_cmp = [], [], [], []
+
+                        idx_anio_2 = len(piv_c) + 1
+                        for i_row, (_, r_c) in enumerate(piv_c.iterrows(), start=1):
+                            v1, v2 = float(r_c[anio_cmp_1]), float(r_c[anio_cmp_2])
+                            if v1 > 0:
+                                pct = ((v2 - v1) / v1) * 100.0
+                                signo = "+" if pct >= 0 else ""
+                                lbl_ent = f"{r_c['entidad_cmp']} ({signo}{pct:.1f}%)"
+                                color_ent = "#22c55e" if pct >= 0 else "#ef4444"
+                            else:
+                                lbl_ent = f"{r_c['entidad_cmp']} (Nuevo)"
+                                color_ent = "#22c55e"
+
+                            nodos_cmp.append(lbl_ent)
+                            colores_nodos_cmp.append(color_ent)
+
+                            if v1 > 0:
+                                sources_cmp.append(0)
+                                targets_cmp.append(i_row)
+                                values_cmp.append(v1)
+                                colores_links_cmp.append(_hex_to_rgba(color_ent, 0.38))
+                            if v2 > 0:
+                                sources_cmp.append(i_row)
+                                targets_cmp.append(idx_anio_2)
+                                values_cmp.append(v2)
+                                colores_links_cmp.append(_hex_to_rgba(color_ent, 0.55))
+
+                        nodos_cmp.append(f"Año {anio_cmp_2}")
+                        colores_nodos_cmp.append("#f59e0b")
+
+                        fig_cmp = go.Figure(
+                            data=[
+                                go.Sankey(
+                                    arrangement="snap",
+                                    node=dict(
+                                        pad=16, thickness=20, line=dict(color="#0b1325", width=1.0),
+                                        label=nodos_cmp, color=colores_nodos_cmp,
+                                        hovertemplate="%{label}<br>%{value:,.2f} " + unidad_cmp + "<extra></extra>",
+                                    ),
+                                    link=dict(
+                                        source=sources_cmp, target=targets_cmp, value=values_cmp,
+                                        color=colores_links_cmp,
+                                        hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad_cmp + "<extra></extra>",
+                                    ),
+                                )
+                            ]
+                        )
+                        fig_cmp.update_layout(
+                            title=dict(
+                                text=f"Variación {anio_cmp_1} vs {anio_cmp_2} por {var_cmp_sel} — {metrica_cmp} ({unidad_cmp})",
+                                font=dict(color="#ffffff", size=16),
+                            ),
+                            font=dict(color="#ffffff", size=12),
+                            paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
+                            margin=dict(l=15, r=15, t=48, b=15), height=460,
+                        )
+                        st.plotly_chart(fig_cmp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key=f"sankey_cmp_{metrica_cmp}")
+            else:
+                st.info("Amplía el rango de años en la Sección 1 para comparar al menos 2 años.")
 
         else:
             st.info("No se encontraron registros en la Base de Datos para esta combinación exacta de filtros.")
