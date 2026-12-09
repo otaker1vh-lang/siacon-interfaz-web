@@ -605,17 +605,52 @@ else:
                             """
                             st.markdown(fila_html, unsafe_allow_html=True)
             # -----------------------------------------------------------------
-            # GRÁFICA DE SANKEY POR VARIABLE (CULTIVO -> VARIEDAD -> ESTADO -> MUNICIPIOS)
+            # GRÁFICA DE SANKEY POR VARIABLE (CON/SIN VARIEDAD, TOP ESTADOS Y DESGLOSE MUNICIPAL)
             # -----------------------------------------------------------------
-            st.markdown("### 🔀 Flujo de Distribución (Sankey): Cultivo → Variedad → Estado → Municipios Principales")
+            st.markdown("### 🔀 Flujo de Distribución (Sankey)")
 
-            sk_c1, sk_c2 = st.columns([1, 1])
+            sk_c1, sk_c2, sk_c3, sk_c4 = st.columns(4)
             with sk_c1:
                 anios_disponibles_sk = sorted(df["anio"].dropna().unique().tolist(), reverse=True)
                 opciones_anio_sk = [f"Último año ({int(ultimo_anio)})", "Todos los años del rango"] + [str(int(a)) for a in anios_disponibles_sk]
                 anio_sankey_sel = st.selectbox("📅 Año para el Sankey", opciones_anio_sk, key="sankey_anio_sel")
             with sk_c2:
-                top_n_mun_sk = st.slider("🏘️ Cantidad de municipios principales", min_value=5, max_value=25, value=10, step=1, key="sankey_top_n")
+                modo_variedad_sk = st.selectbox(
+                    "🌱 Desglose por variedad",
+                    ["Con variedad", "Sin variedad"],
+                    key="sankey_modo_variedad",
+                )
+            with sk_c3:
+                estados_disp_sk = sorted([e for e in df["estado"].dropna().unique().tolist() if e not in ("Nacional", "General")])
+                opciones_est_sk = ["Todos (Top estados)"] + estados_disp_sk
+                estado_sankey_sel = st.selectbox(
+                    "📍 Estado específico (desglose municipal)",
+                    opciones_est_sk,
+                    key="sankey_estado_sel",
+                )
+            with sk_c4:
+                if estado_sankey_sel == "Todos (Top estados)":
+                    max_est_sk = max(2, min(32, len(estados_disp_sk))) if estados_disp_sk else 10
+                    val_est_sk = min(10, max_est_sk)
+                    top_n_est_sk = st.slider(
+                        "🗺️ Cantidad de estados",
+                        min_value=1,
+                        max_value=max_est_sk,
+                        value=val_est_sk,
+                        step=1,
+                        key="sankey_top_n_est",
+                    )
+                    top_n_mun_sk = 10
+                else:
+                    top_n_est_sk = 1
+                    top_n_mun_sk = st.slider(
+                        "🏘️ Cantidad de municipios",
+                        min_value=5,
+                        max_value=25,
+                        value=10,
+                        step=1,
+                        key="sankey_top_n_mun",
+                    )
 
             if anio_sankey_sel == "Todos los años del rango":
                 df_sk_base = df.copy()
@@ -628,40 +663,73 @@ else:
                 df_sk_base = df[df["anio"] == anio_elegido_sk].copy()
                 sufijo_anio_sk = str(anio_elegido_sk)
 
+            incluir_variedad_sk = modo_variedad_sk == "Con variedad"
+            desglosar_municipios_sk = estado_sankey_sel != "Todos (Top estados)"
+
             for metrica_activa in cols_to_plot:
                 unidad = unidades_metricas.get(metrica_activa, "")
                 op_sk = "mean" if metrica_activa in METRICAS_PROMEDIO else "sum"
 
                 df_m = df_sk_base[df_sk_base[metrica_activa] > 0].copy()
-                df_m = df_m[~df_m["municipio"].isin(["General", "Nacional"])]
+                df_m = df_m[~df_m["estado"].isin(["Nacional", "General"])]
+
+                if desglosar_municipios_sk:
+                    df_m = df_m[df_m["estado"] == estado_sankey_sel].copy()
+                    df_m = df_m[~df_m["municipio"].isin(["General", "Nacional"])]
 
                 if df_m.empty:
                     st.info(f"Sin datos positivos para construir el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
                     continue
 
-                # Identificar solo los municipios principales para esta métrica
-                top_muns_df = (
-                    df_m.groupby(["estado", "municipio"], as_index=False)[metrica_activa]
-                    .agg(op_sk)
-                    .sort_values(metrica_activa, ascending=False)
-                    .head(top_n_mun_sk)
-                )
-                top_muns_keys = set(zip(top_muns_df["estado"], top_muns_df["municipio"]))
-                df_m = df_m[df_m.apply(lambda r: (r["estado"], r["municipio"]) in top_muns_keys, axis=1)].copy()
+                if desglosar_municipios_sk:
+                    # Top municipios productores dentro del estado seleccionado
+                    top_muns_df = (
+                        df_m.groupby(["estado", "municipio"], as_index=False)[metrica_activa]
+                        .agg(op_sk)
+                        .sort_values(metrica_activa, ascending=False)
+                        .head(top_n_mun_sk)
+                    )
+                    top_muns_keys = set(zip(top_muns_df["estado"], top_muns_df["municipio"]))
+                    df_m = df_m[df_m.apply(lambda r: (r["estado"], r["municipio"]) in top_muns_keys, axis=1)].copy()
+                    subtitulo_sk = f"{estado_sankey_sel} — Top {len(top_muns_keys)} municipios"
+                else:
+                    # Top N estados productores según el deslizador
+                    top_ests_df = (
+                        df_m.groupby("estado", as_index=False)[metrica_activa]
+                        .agg(op_sk)
+                        .sort_values(metrica_activa, ascending=False)
+                        .head(top_n_est_sk)
+                    )
+                    top_ests_set = set(top_ests_df["estado"].tolist())
+                    df_m = df_m[df_m["estado"].isin(top_ests_set)].copy()
+                    subtitulo_sk = f"Top {len(top_ests_set)} estados"
 
                 # Etiquetas internas con prefijo para evitar colisiones de nombres entre niveles
                 df_m["n_cult"] = "C|" + df_m["cultivo"].astype(str)
                 df_m["n_var"] = "V|" + df_m["variedad"].astype(str)
                 df_m["n_est"] = "E|" + df_m["estado"].astype(str)
-                df_m["n_mun"] = "M|" + df_m["municipio"].astype(str) + " (" + df_m["estado"].astype(str).str[:3] + ".)"
+                df_m["n_mun"] = "M|" + df_m["municipio"].astype(str)
 
-                # Enlaces por nivel: Cultivo -> Variedad -> Estado -> Municipio
-                l1 = df_m.groupby(["n_cult", "n_var"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_cult": "src", "n_var": "tgt", metrica_activa: "val"})
-                l2 = df_m.groupby(["n_var", "n_est"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_var": "src", "n_est": "tgt", metrica_activa: "val"})
-                l3 = df_m.groupby(["n_est", "n_mun"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_est": "src", "n_mun": "tgt", metrica_activa: "val"})
+                # Construcción de enlaces según selección (con/sin variedad y con/sin desglose municipal)
+                links_list = []
+                if incluir_variedad_sk:
+                    l_cv = df_m.groupby(["n_cult", "n_var"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_cult": "src", "n_var": "tgt", metrica_activa: "val"})
+                    l_ve = df_m.groupby(["n_var", "n_est"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_var": "src", "n_est": "tgt", metrica_activa: "val"})
+                    links_list.extend([l_cv, l_ve])
+                else:
+                    l_ce = df_m.groupby(["n_cult", "n_est"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_cult": "src", "n_est": "tgt", metrica_activa: "val"})
+                    links_list.append(l_ce)
 
-                links_df = pd.concat([l1, l2, l3], ignore_index=True)
+                if desglosar_municipios_sk:
+                    l_em = df_m.groupby(["n_est", "n_mun"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_est": "src", "n_mun": "tgt", metrica_activa: "val"})
+                    links_list.append(l_em)
+
+                links_df = pd.concat(links_list, ignore_index=True)
                 links_df = links_df[links_df["val"] > 0]
+
+                if links_df.empty:
+                    st.info(f"Sin enlaces suficientes para el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
+                    continue
 
                 nodos_unicos = list(dict.fromkeys(links_df["src"].tolist() + links_df["tgt"].tolist()))
                 idx_map = {n: i for i, n in enumerate(nodos_unicos)}
@@ -700,7 +768,7 @@ else:
 
                 fig_sankey.update_layout(
                     title=dict(
-                        text=f"Sankey de {metrica_activa} ({unidad}) — {sufijo_anio_sk} (Top {len(top_muns_keys)} municipios)",
+                        text=f"Sankey de {metrica_activa} ({unidad}) — {sufijo_anio_sk} ({subtitulo_sk})",
                         font=dict(color="#ffffff", size=16),
                     ),
                     font=dict(color="#ffffff", size=12),
