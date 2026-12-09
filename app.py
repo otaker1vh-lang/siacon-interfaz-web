@@ -605,9 +605,14 @@ else:
                             """
                             st.markdown(fila_html, unsafe_allow_html=True)
             # -----------------------------------------------------------------
-            # GRÁFICA DE SANKEY POR VARIABLE (CON/SIN VARIEDAD, TOP ESTADOS Y DESGLOSE MUNICIPAL)
+            # GRÁFICA DE SANKEY INTERACTIVA (HASTA NIVEL MUNICIPAL, ORDEN INVERTIBLE Y COLORES DIFERENCIADOS)
             # -----------------------------------------------------------------
             st.markdown("### 🔀 Flujo de Distribución (Sankey)")
+
+            if "sankey_focus_var" not in st.session_state:
+                st.session_state["sankey_focus_var"] = None
+            if "sankey_focus_est" not in st.session_state:
+                st.session_state["sankey_focus_est"] = None
 
             sk_c1, sk_c2, sk_c3, sk_c4 = st.columns(4)
             with sk_c1:
@@ -615,42 +620,36 @@ else:
                 opciones_anio_sk = [f"Último año ({int(ultimo_anio)})", "Todos los años del rango"] + [str(int(a)) for a in anios_disponibles_sk]
                 anio_sankey_sel = st.selectbox("📅 Año para el Sankey", opciones_anio_sk, key="sankey_anio_sel")
             with sk_c2:
-                modo_variedad_sk = st.selectbox(
-                    "🌱 Desglose por variedad",
-                    ["Con variedad", "Sin variedad"],
-                    key="sankey_modo_variedad",
+                orden_sankey = st.selectbox(
+                    "🔄 Orden del flujo",
+                    [
+                        "Cultivo → Variedad → Estado → Municipio",
+                        "Cultivo → Estado → Variedad → Municipio",
+                        "Cultivo → Estado → Municipio (Sin variedad)",
+                    ],
+                    key="sankey_orden_flujo",
                 )
             with sk_c3:
                 estados_disp_sk = sorted([e for e in df["estado"].dropna().unique().tolist() if e not in ("Nacional", "General")])
-                opciones_est_sk = ["Todos (Top estados)"] + estados_disp_sk
-                estado_sankey_sel = st.selectbox(
-                    "📍 Estado específico (desglose municipal)",
-                    opciones_est_sk,
-                    key="sankey_estado_sel",
+                max_est_sk = max(2, min(32, len(estados_disp_sk))) if estados_disp_sk else 10
+                val_est_sk = min(8, max_est_sk)
+                top_n_est_sk = st.slider(
+                    "🗺️ Cantidad de estados",
+                    min_value=1,
+                    max_value=max_est_sk,
+                    value=val_est_sk,
+                    step=1,
+                    key="sankey_top_n_est",
                 )
             with sk_c4:
-                if estado_sankey_sel == "Todos (Top estados)":
-                    max_est_sk = max(2, min(32, len(estados_disp_sk))) if estados_disp_sk else 10
-                    val_est_sk = min(10, max_est_sk)
-                    top_n_est_sk = st.slider(
-                        "🗺️ Cantidad de estados",
-                        min_value=1,
-                        max_value=max_est_sk,
-                        value=val_est_sk,
-                        step=1,
-                        key="sankey_top_n_est",
-                    )
-                    top_n_mun_sk = 10
-                else:
-                    top_n_est_sk = 1
-                    top_n_mun_sk = st.slider(
-                        "🏘️ Cantidad de municipios",
-                        min_value=5,
-                        max_value=25,
-                        value=10,
-                        step=1,
-                        key="sankey_top_n_mun",
-                    )
+                top_n_mun_sk = st.slider(
+                    "🏘️ Cantidad de municipios",
+                    min_value=3,
+                    max_value=30,
+                    value=12,
+                    step=1,
+                    key="sankey_top_n_mun",
+                )
 
             if anio_sankey_sel == "Todos los años del rango":
                 df_sk_base = df.copy()
@@ -663,8 +662,53 @@ else:
                 df_sk_base = df[df["anio"] == anio_elegido_sk].copy()
                 sufijo_anio_sk = str(anio_elegido_sk)
 
-            incluir_variedad_sk = modo_variedad_sk == "Con variedad"
-            desglosar_municipios_sk = estado_sankey_sel != "Todos (Top estados)"
+            vars_disp_sk = sorted([v for v in df_sk_base["variedad"].dropna().unique().tolist() if str(v).strip() != ""])
+            ests_disp_sk = sorted([e for e in df_sk_base["estado"].dropna().unique().tolist() if e not in ("Nacional", "General")])
+
+            # Validar que el foco guardado siga existiendo en los datos actuales
+            if st.session_state["sankey_focus_var"] not in vars_disp_sk:
+                st.session_state["sankey_focus_var"] = None
+            if st.session_state["sankey_focus_est"] not in ests_disp_sk:
+                st.session_state["sankey_focus_est"] = None
+
+            # Controles de enfoque rápido (sincronizados con el clic en nodos)
+            fk_c1, fk_c2, fk_c3 = st.columns([2, 2, 1])
+            with fk_c1:
+                idx_var = (vars_disp_sk.index(st.session_state["sankey_focus_var"]) + 1) if st.session_state["sankey_focus_var"] in vars_disp_sk else 0
+                sel_var_foco = st.selectbox(
+                    "🔍 Enfocar Variedad (o haz clic en un nodo)",
+                    ["Todas"] + vars_disp_sk,
+                    index=idx_var,
+                    key="sankey_sel_var_foco",
+                )
+                st.session_state["sankey_focus_var"] = None if sel_var_foco == "Todas" else sel_var_foco
+            with fk_c2:
+                idx_est = (ests_disp_sk.index(st.session_state["sankey_focus_est"]) + 1) if st.session_state["sankey_focus_est"] in ests_disp_sk else 0
+                sel_est_foco = st.selectbox(
+                    "🔍 Enfocar Estado (o haz clic en un nodo)",
+                    ["Todos"] + ests_disp_sk,
+                    index=idx_est,
+                    key="sankey_sel_est_foco",
+                )
+                st.session_state["sankey_focus_est"] = None if sel_est_foco == "Todos" else sel_est_foco
+            with fk_c3:
+                st.write("")
+                if st.button("🔄 Restablecer vista", key="btn_reset_sankey", use_container_width=True):
+                    st.session_state["sankey_focus_var"] = None
+                    st.session_state["sankey_focus_est"] = None
+                    st.rerun()
+
+            def _hex_to_rgba(hex_color: str, alpha: float = 0.40) -> str:
+                h = hex_color.lstrip("#")
+                r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+                return f"rgba({r}, {g}, {b}, {alpha})"
+
+            paletas_sankey = {
+                "C": ["#22c55e", "#10b981", "#84cc16", "#16a34a", "#4ade80", "#059669"],  # Verdes (Cultivo)
+                "V": ["#f59e0b", "#eab308", "#f97316", "#fbbf24", "#fb923c", "#d97706"],  # Dorados/Naranjas (Variedad)
+                "E": ["#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899", "#14b8a6", "#6366f1", "#0ea5e9", "#a855f7"],  # Cian/Azul/Violeta (Estado)
+                "M": ["#38bdf8", "#818cf8", "#f472b6", "#2dd4bf", "#a78bfa", "#60a5fa", "#fb7185", "#34d399"],  # Pasteles vibrantes (Municipio)
+            }
 
             for metrica_activa in cols_to_plot:
                 unidad = unidades_metricas.get(metrica_activa, "")
@@ -672,57 +716,60 @@ else:
 
                 df_m = df_sk_base[df_sk_base[metrica_activa] > 0].copy()
                 df_m = df_m[~df_m["estado"].isin(["Nacional", "General"])]
+                df_m = df_m[~df_m["municipio"].isin(["General", "Nacional"])]
 
-                if desglosar_municipios_sk:
-                    df_m = df_m[df_m["estado"] == estado_sankey_sel].copy()
-                    df_m = df_m[~df_m["municipio"].isin(["General", "Nacional"])]
+                if st.session_state["sankey_focus_var"]:
+                    df_m = df_m[df_m["variedad"] == st.session_state["sankey_focus_var"]].copy()
+                if st.session_state["sankey_focus_est"]:
+                    df_m = df_m[df_m["estado"] == st.session_state["sankey_focus_est"]].copy()
 
                 if df_m.empty:
                     st.info(f"Sin datos positivos para construir el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
                     continue
 
-                if desglosar_municipios_sk:
-                    # Top municipios productores dentro del estado seleccionado
-                    top_muns_df = (
-                        df_m.groupby(["estado", "municipio"], as_index=False)[metrica_activa]
-                        .agg(op_sk)
-                        .sort_values(metrica_activa, ascending=False)
-                        .head(top_n_mun_sk)
-                    )
-                    top_muns_keys = set(zip(top_muns_df["estado"], top_muns_df["municipio"]))
-                    df_m = df_m[df_m.apply(lambda r: (r["estado"], r["municipio"]) in top_muns_keys, axis=1)].copy()
-                    subtitulo_sk = f"{estado_sankey_sel} — Top {len(top_muns_keys)} municipios"
-                else:
-                    # Top N estados productores según el deslizador
+                # Filtrar Top N estados (si no hay un estado específico enfocado)
+                if not st.session_state["sankey_focus_est"]:
                     top_ests_df = (
                         df_m.groupby("estado", as_index=False)[metrica_activa]
                         .agg(op_sk)
                         .sort_values(metrica_activa, ascending=False)
                         .head(top_n_est_sk)
                     )
-                    top_ests_set = set(top_ests_df["estado"].tolist())
-                    df_m = df_m[df_m["estado"].isin(top_ests_set)].copy()
-                    subtitulo_sk = f"Top {len(top_ests_set)} estados"
+                    df_m = df_m[df_m["estado"].isin(set(top_ests_df["estado"].tolist()))].copy()
+
+                # Filtrar Top N municipios dentro de los estados activos
+                top_muns_df = (
+                    df_m.groupby(["estado", "municipio"], as_index=False)[metrica_activa]
+                    .agg(op_sk)
+                    .sort_values(metrica_activa, ascending=False)
+                    .head(top_n_mun_sk)
+                )
+                top_muns_keys = set(zip(top_muns_df["estado"], top_muns_df["municipio"]))
+                df_m = df_m[df_m.apply(lambda r: (r["estado"], r["municipio"]) in top_muns_keys, axis=1)].copy()
 
                 # Etiquetas internas con prefijo para evitar colisiones de nombres entre niveles
                 df_m["n_cult"] = "C|" + df_m["cultivo"].astype(str)
                 df_m["n_var"] = "V|" + df_m["variedad"].astype(str)
                 df_m["n_est"] = "E|" + df_m["estado"].astype(str)
-                df_m["n_mun"] = "M|" + df_m["municipio"].astype(str)
+                df_m["n_mun"] = "M|" + df_m["municipio"].astype(str) + " (" + df_m["estado"].astype(str).str[:3] + ".)"
 
-                # Construcción de enlaces según selección (con/sin variedad y con/sin desglose municipal)
-                links_list = []
-                if incluir_variedad_sk:
-                    l_cv = df_m.groupby(["n_cult", "n_var"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_cult": "src", "n_var": "tgt", metrica_activa: "val"})
-                    l_ve = df_m.groupby(["n_var", "n_est"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_var": "src", "n_est": "tgt", metrica_activa: "val"})
-                    links_list.extend([l_cv, l_ve])
+                # Secuencia de niveles según el orden seleccionado
+                if orden_sankey == "Cultivo → Variedad → Estado → Municipio":
+                    niveles = ["n_cult", "n_var", "n_est", "n_mun"]
+                elif orden_sankey == "Cultivo → Estado → Variedad → Municipio":
+                    niveles = ["n_cult", "n_est", "n_var", "n_mun"]
                 else:
-                    l_ce = df_m.groupby(["n_cult", "n_est"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_cult": "src", "n_est": "tgt", metrica_activa: "val"})
-                    links_list.append(l_ce)
+                    niveles = ["n_cult", "n_est", "n_mun"]
 
-                if desglosar_municipios_sk:
-                    l_em = df_m.groupby(["n_est", "n_mun"], as_index=False)[metrica_activa].agg(op_sk).rename(columns={"n_est": "src", "n_mun": "tgt", metrica_activa: "val"})
-                    links_list.append(l_em)
+                links_list = []
+                for idx_niv in range(len(niveles) - 1):
+                    col_src, col_tgt = niveles[idx_niv], niveles[idx_niv + 1]
+                    l_df = (
+                        df_m.groupby([col_src, col_tgt], as_index=False)[metrica_activa]
+                        .agg(op_sk)
+                        .rename(columns={col_src: "src", col_tgt: "tgt", metrica_activa: "val"})
+                    )
+                    links_list.append(l_df)
 
                 links_df = pd.concat(links_list, ignore_index=True)
                 links_df = links_df[links_df["val"] > 0]
@@ -734,32 +781,48 @@ else:
                 nodos_unicos = list(dict.fromkeys(links_df["src"].tolist() + links_df["tgt"].tolist()))
                 idx_map = {n: i for i, n in enumerate(nodos_unicos)}
 
-                colores_nivel = {
-                    "C": "#2E7D32",  # Cultivo (Verde)
-                    "V": "#d4af37",  # Variedad (Dorado)
-                    "E": "#00ACC1",  # Estado (Cian)
-                    "M": "#38bdf8",  # Municipio (Azul claro)
-                }
-                node_labels = [n.split("|", 1)[1] for n in nodos_unicos]
-                node_colors = [colores_nivel.get(n.split("|", 1)[0], "#64748b") for n in nodos_unicos]
+                # Colores diferenciados por nodo y bandas translúcidas heredadas del nodo origen
+                contadores_nivel = {"C": 0, "V": 0, "E": 0, "M": 0}
+                node_labels = []
+                node_colors = []
+                node_color_map = {}
+
+                for n in nodos_unicos:
+                    prefijo, etiqueta = n.split("|", 1)
+                    paleta = paletas_sankey.get(prefijo, ["#64748b"])
+                    c_hex = paleta[contadores_nivel.get(prefijo, 0) % len(paleta)]
+                    contadores_nivel[prefijo] = contadores_nivel.get(prefijo, 0) + 1
+                    node_labels.append(etiqueta)
+                    node_colors.append(c_hex)
+                    node_color_map[n] = c_hex
+
+                link_colors = [_hex_to_rgba(node_color_map.get(s, "#94a3b8"), 0.42) for s in links_df["src"]]
+
+                foco_desc = []
+                if st.session_state["sankey_focus_var"]:
+                    foco_desc.append(f"Variedad: {st.session_state['sankey_focus_var']}")
+                if st.session_state["sankey_focus_est"]:
+                    foco_desc.append(f"Estado: {st.session_state['sankey_focus_est']}")
+                foco_txt = f" | {' · '.join(foco_desc)}" if foco_desc else ""
 
                 fig_sankey = go.Figure(
                     data=[
                         go.Sankey(
                             arrangement="snap",
                             node=dict(
-                                pad=16,
-                                thickness=18,
-                                line=dict(color="#0b1325", width=0.8),
+                                pad=18,
+                                thickness=20,
+                                line=dict(color="#0b1325", width=1.0),
                                 label=node_labels,
                                 color=node_colors,
+                                customdata=nodos_unicos,
                                 hovertemplate="%{label}<br>Total: %{value:,.2f} " + unidad + "<extra></extra>",
                             ),
                             link=dict(
                                 source=[idx_map[s] for s in links_df["src"]],
                                 target=[idx_map[t] for t in links_df["tgt"]],
                                 value=links_df["val"].tolist(),
-                                color="rgba(148, 163, 184, 0.28)",
+                                color=link_colors,
                                 hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad + "<extra></extra>",
                             ),
                         )
@@ -768,22 +831,51 @@ else:
 
                 fig_sankey.update_layout(
                     title=dict(
-                        text=f"Sankey de {metrica_activa} ({unidad}) — {sufijo_anio_sk} ({subtitulo_sk})",
+                        text=f"Sankey de {metrica_activa} ({unidad}) — {sufijo_anio_sk} (Top {len(top_muns_keys)} municipios{foco_txt})",
                         font=dict(color="#ffffff", size=16),
                     ),
                     font=dict(color="#ffffff", size=12),
                     paper_bgcolor="#0b1325",
                     plot_bgcolor="#0b1325",
-                    margin=dict(l=15, r=15, t=45, b=15),
-                    height=460,
+                    margin=dict(l=15, r=15, t=48, b=15),
+                    height=500,
                 )
 
-                st.plotly_chart(
-                    fig_sankey,
-                    use_container_width=True,
-                    theme=None,
-                    config=PLOTLY_PNG_CONFIG_CHART,
-                )
+                # Renderizado con soporte de clic interactivo en nodos (y fallback seguro)
+                try:
+                    ev_sk = st.plotly_chart(
+                        fig_sankey,
+                        use_container_width=True,
+                        theme=None,
+                        config=PLOTLY_PNG_CONFIG_CHART,
+                        on_select="rerun",
+                        selection_mode="points",
+                        key=f"sankey_chart_{metrica_activa}",
+                    )
+                    if ev_sk and isinstance(ev_sk, dict):
+                        pts = ev_sk.get("selection", {}).get("points", [])
+                        if pts:
+                            pt0 = pts[0]
+                            p_idx = pt0.get("point_number")
+                            if p_idx is None:
+                                p_idx = pt0.get("pointIndex")
+                            if p_idx is not None and 0 <= int(p_idx) < len(nodos_unicos):
+                                nodo_clic = nodos_unicos[int(p_idx)]
+                                pref_c, val_c = nodo_clic.split("|", 1)
+                                if pref_c == "V" and st.session_state["sankey_focus_var"] != val_c:
+                                    st.session_state["sankey_focus_var"] = val_c
+                                    st.rerun()
+                                elif pref_c == "E" and st.session_state["sankey_focus_est"] != val_c:
+                                    st.session_state["sankey_focus_est"] = val_c
+                                    st.rerun()
+                except TypeError:
+                    st.plotly_chart(
+                        fig_sankey,
+                        use_container_width=True,
+                        theme=None,
+                        config=PLOTLY_PNG_CONFIG_CHART,
+                        key=f"sankey_chart_{metrica_activa}",
+                    )
 
         else:
             st.info("No se encontraron registros en la Base de Datos para esta combinación exacta de filtros.")
