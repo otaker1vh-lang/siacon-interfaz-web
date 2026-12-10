@@ -209,6 +209,82 @@ PALETAS_SANKEY = {
     "M": ["#38bdf8", "#818cf8", "#f472b6", "#2dd4bf", "#a78bfa", "#60a5fa", "#fb7185", "#34d399"],  # Pasteles vibrantes (Municipio)
 }
 
+FLUJOS_SANKEY_CONFIG = {
+    # 4 variables
+    "Cultivo → Variedad → Estado → Municipio": ["cultivo", "variedad", "estado", "municipio"],
+    "Cultivo → Estado → Variedad → Municipio": ["cultivo", "estado", "variedad", "municipio"],
+    # 3 variables
+    "Cultivo → Estado → Municipio (Sin variedad)": ["cultivo", "estado", "municipio"],
+    "Estado → Cultivo → Variedad": ["estado", "cultivo", "variedad"],
+    # 2 variables
+    "Estado → Cultivo": ["estado", "cultivo"],
+    "Cultivo → Estado": ["cultivo", "estado"],
+    "Cultivo → Variedad": ["cultivo", "variedad"],
+    "Estado → Variedad": ["estado", "variedad"],
+    "Variedad → Estado": ["variedad", "estado"],
+    "Estado → Municipio": ["estado", "municipio"],
+    "Cultivo → Municipio": ["cultivo", "municipio"],
+    "Variedad → Municipio": ["variedad", "municipio"],
+}
+
+META_DIM_SANKEY = {
+    "cultivo":   {"label": "🌾 Cantidad de cultivos",   "col_node": "n_cult", "max_cap": 30, "default": 8,  "plural": "cultivos"},
+    "variedad":  {"label": "🌱 Cantidad de variedades", "col_node": "n_var",  "max_cap": 30, "default": 10, "plural": "variedades"},
+    "estado":    {"label": "🗺️ Cantidad de estados",    "col_node": "n_est",  "max_cap": 32, "default": 8,  "plural": "estados"},
+    "municipio": {"label": "🏘️ Cantidad de municipios", "col_node": "n_mun",  "max_cap": 30, "default": 12, "plural": "municipios"},
+}
+
+def _contar_unicos_dim(df_in: pd.DataFrame, dim: str) -> int:
+    if df_in.empty:
+        return 0
+    if dim == "estado":
+        return int(df_in[~df_in["estado"].isin(["Nacional", "General"])]["estado"].dropna().nunique())
+    if dim == "municipio":
+        sub = df_in[~df_in["municipio"].isin(["General", "Nacional"])]
+        return int(sub[["estado", "municipio"]].dropna().drop_duplicates().shape[0])
+    return int(df_in[dim].dropna().nunique())
+
+def _render_slider_dim(df_in: pd.DataFrame, dim: str, key_prefix: str) -> int:
+    meta = META_DIM_SANKEY[dim]
+    n_u = _contar_unicos_dim(df_in, dim)
+    max_v = max(2, min(meta["max_cap"], n_u)) if n_u > 0 else 2
+    default_v = min(meta["default"], max_v)
+    slider_key = f"{key_prefix}_{dim}"
+    if slider_key in st.session_state:
+        if st.session_state[slider_key] > max_v:
+            st.session_state[slider_key] = max_v
+        elif st.session_state[slider_key] < 1:
+            st.session_state[slider_key] = 1
+    return st.slider(
+        meta["label"],
+        min_value=1,
+        max_value=max_v,
+        value=default_v,
+        step=1,
+        disabled=(n_u <= 1),
+        key=slider_key,
+    )
+
+def _filtrar_top_dim(df_in: pd.DataFrame, dim: str, top_n: int, metrica: str, op_agg: str) -> pd.DataFrame:
+    if df_in.empty:
+        return df_in
+    if dim == "municipio":
+        top_df = (
+            df_in.groupby(["estado", "municipio"], as_index=False)[metrica]
+            .agg(op_agg)
+            .sort_values(metrica, ascending=False)
+            .head(top_n)
+        )
+        claves = set(zip(top_df["estado"], top_df["municipio"]))
+        return df_in[df_in.apply(lambda r: (r["estado"], r["municipio"]) in claves, axis=1)].copy()
+    top_df = (
+        df_in.groupby(dim, as_index=False)[metrica]
+        .agg(op_agg)
+        .sort_values(metrica, ascending=False)
+        .head(top_n)
+    )
+    return df_in[df_in[dim].isin(set(top_df[dim].tolist()))].copy()
+
 # -----------------------------------------------------------------------------
 # 3. SECCIÓN 1: FILTROS (ESCRITURA DIRECTA EN CULTIVOS + CASILLAS EN VARIEDADES)
 # -----------------------------------------------------------------------------
@@ -1076,7 +1152,7 @@ else:
                 st.info("Amplía el rango de años en la Sección 1 para comparar al menos 2 años.")
 
             # -----------------------------------------------------------------
-            # FLUJO DE DISTRIBUCIÓN (SANKEY INTERACTIVO COMPLETO)
+            # FLUJO DE DISTRIBUCIÓN (SANKEY INTERACTIVO CON 2, 3 Y 4 VARIABLES Y SLIDERS DINÁMICOS)
             # -----------------------------------------------------------------
             st.markdown("### 🔀 Flujo de Distribución (Sankey)")
 
@@ -1090,38 +1166,6 @@ else:
                 anios_disponibles_sk = sorted(df["anio"].dropna().unique().tolist(), reverse=True)
                 opciones_anio_sk = [f"Último año ({int(ultimo_anio)})", "Todos los años del rango"] + [str(int(a)) for a in anios_disponibles_sk]
                 anio_sankey_sel_flujo = st.selectbox("📅 Año para el Sankey", opciones_anio_sk, key="sankey_anio_sel_flujo")
-            with sk_c2:
-                orden_sankey_flujo = st.selectbox(
-                    "🔄 Orden del flujo",
-                    [
-                        "Cultivo → Variedad → Estado → Municipio",
-                        "Cultivo → Estado → Variedad → Municipio",
-                        "Cultivo → Estado → Municipio (Sin variedad)",
-                        "Estado → Cultivo → Variedad",
-                    ],
-                    key="sankey_orden_flujo_completo",
-                )
-            with sk_c3:
-                estados_disp_sk = sorted([e for e in df["estado"].dropna().unique().tolist() if e not in ("Nacional", "General")])
-                max_est_sk = max(2, min(32, len(estados_disp_sk))) if estados_disp_sk else 10
-                val_est_sk = min(8, max_est_sk)
-                top_n_est_flujo = st.slider(
-                    "🗺️ Cantidad de estados",
-                    min_value=1,
-                    max_value=max_est_sk,
-                    value=val_est_sk,
-                    step=1,
-                    key="sankey_top_n_est_flujo",
-                )
-            with sk_c4:
-                top_n_mun_flujo = st.slider(
-                    "🏘️ Cantidad de municipios",
-                    min_value=3,
-                    max_value=30,
-                    value=12,
-                    step=1,
-                    key="sankey_top_n_mun_flujo",
-                )
 
             if anio_sankey_sel_flujo == "Todos los años del rango":
                 df_sk_base = df.copy()
@@ -1133,6 +1177,21 @@ else:
                 anio_elegido_sk = int(anio_sankey_sel_flujo)
                 df_sk_base = df[df["anio"] == anio_elegido_sk].copy()
                 sufijo_anio_sk = str(anio_elegido_sk)
+
+            with sk_c2:
+                orden_sankey_flujo = st.selectbox(
+                    "🔄 Orden del flujo",
+                    list(FLUJOS_SANKEY_CONFIG.keys()),
+                    key="sankey_orden_flujo_completo",
+                )
+
+            dims_flujo_activo = FLUJOS_SANKEY_CONFIG[orden_sankey_flujo]
+            dim_slider_1, dim_slider_2 = dims_flujo_activo[-2], dims_flujo_activo[-1]
+
+            with sk_c3:
+                top_n_s1 = _render_slider_dim(df_sk_base, dim_slider_1, "sankey_flujo_s1")
+            with sk_c4:
+                top_n_s2 = _render_slider_dim(df_sk_base, dim_slider_2, "sankey_flujo_s2")
 
             vars_disp_sk = sorted([v for v in df_sk_base["variedad"].dropna().unique().tolist() if str(v).strip() != ""])
             ests_disp_sk = sorted([e for e in df_sk_base["estado"].dropna().unique().tolist() if e not in ("Nacional", "General")])
@@ -1173,8 +1232,10 @@ else:
                 op_sk = "mean" if metrica_activa in METRICAS_PROMEDIO else "sum"
 
                 df_m = df_sk_base[df_sk_base[metrica_activa] > 0].copy()
-                df_m = df_m[~df_m["estado"].isin(["Nacional", "General"])]
-                df_m = df_m[~df_m["municipio"].isin(["General", "Nacional"])]
+                if "estado" in dims_flujo_activo:
+                    df_m = df_m[~df_m["estado"].isin(["Nacional", "General"])]
+                if "municipio" in dims_flujo_activo:
+                    df_m = df_m[~df_m["municipio"].isin(["General", "Nacional"])]
 
                 if st.session_state["sankey_focus_var"]:
                     df_m = df_m[df_m["variedad"] == st.session_state["sankey_focus_var"]].copy()
@@ -1185,41 +1246,27 @@ else:
                     st.info(f"Sin datos positivos para construir el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
                     continue
 
-                if not st.session_state["sankey_focus_est"]:
-                    top_ests_df = (
-                        df_m.groupby("estado", as_index=False)[metrica_activa]
-                        .agg(op_sk)
-                        .sort_values(metrica_activa, ascending=False)
-                        .head(top_n_est_flujo)
-                    )
-                    df_m = df_m[df_m["estado"].isin(set(top_ests_df["estado"].tolist()))].copy()
+                # Aplicar top N dinámico según las variables controladas por los dos sliders
+                for dim_lim, val_lim in ((dim_slider_1, top_n_s1), (dim_slider_2, top_n_s2)):
+                    if dim_lim == "estado" and st.session_state["sankey_focus_est"]:
+                        continue
+                    if dim_lim == "variedad" and st.session_state["sankey_focus_var"]:
+                        continue
+                    df_m = _filtrar_top_dim(df_m, dim_lim, val_lim, metrica_activa, op_sk)
 
-                if orden_sankey_flujo != "Estado → Cultivo → Variedad":
-                    top_muns_df = (
-                        df_m.groupby(["estado", "municipio"], as_index=False)[metrica_activa]
-                        .agg(op_sk)
-                        .sort_values(metrica_activa, ascending=False)
-                        .head(top_n_mun_flujo)
-                    )
-                    top_muns_keys = set(zip(top_muns_df["estado"], top_muns_df["municipio"]))
-                    df_m = df_m[df_m.apply(lambda r: (r["estado"], r["municipio"]) in top_muns_keys, axis=1)].copy()
-                    etiqueta_alcance = f"Top {len(top_muns_keys)} municipios"
-                else:
-                    etiqueta_alcance = f"Top {df_m['estado'].nunique()} estados"
+                if df_m.empty:
+                    st.info(f"Sin datos suficientes tras aplicar el límite de {META_DIM_SANKEY[dim_slider_2]['plural']}.")
+                    continue
+
+                n_final_s2 = _contar_unicos_dim(df_m, dim_slider_2)
+                etiqueta_alcance = f"Top {n_final_s2} {META_DIM_SANKEY[dim_slider_2]['plural']}"
 
                 df_m["n_cult"] = "C|" + df_m["cultivo"].astype(str)
                 df_m["n_var"] = "V|" + df_m["variedad"].astype(str)
                 df_m["n_est"] = "E|" + df_m["estado"].astype(str)
                 df_m["n_mun"] = "M|" + df_m["municipio"].astype(str) + " (" + df_m["estado"].astype(str).str[:3] + ".)"
 
-                if orden_sankey_flujo == "Cultivo → Variedad → Estado → Municipio":
-                    niveles = ["n_cult", "n_var", "n_est", "n_mun"]
-                elif orden_sankey_flujo == "Cultivo → Estado → Variedad → Municipio":
-                    niveles = ["n_cult", "n_est", "n_var", "n_mun"]
-                elif orden_sankey_flujo == "Estado → Cultivo → Variedad":
-                    niveles = ["n_est", "n_cult", "n_var"]
-                else:
-                    niveles = ["n_cult", "n_est", "n_mun"]
+                niveles = [META_DIM_SANKEY[d]["col_node"] for d in dims_flujo_activo]
 
                 links_list = []
                 for idx_niv in range(len(niveles) - 1):
