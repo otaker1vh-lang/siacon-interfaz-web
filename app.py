@@ -8,6 +8,7 @@ from urllib.parse import quote
 import json
 import io
 import unicodedata
+import numpy as np
 
 # -----------------------------------------------------------------------------
 # 1. CONFIGURACIÓN Y ESTILOS
@@ -496,6 +497,22 @@ else:
                 with ev_c4:
                     top_n_mun_sk = st.slider("🏘️ Municipios", 3, 20, 8, 1, key="sk_v_mun")
 
+                # Controles de tipo de gráfico y línea de tendencia
+                opt_c1, opt_c2 = st.columns([1, 1])
+                with opt_c1:
+                    tipo_grafico_ev = st.selectbox(
+                        "📊 Tipo de gráfico",
+                        ["Líneas", "Barras", "Área"],
+                        key="ev_tipo_grafico",
+                    )
+                with opt_c2:
+                    st.write("")
+                    mostrar_tendencia = st.checkbox(
+                        "📉 Mostrar línea de tendencia",
+                        value=False,
+                        key="ev_mostrar_tendencia",
+                    )
+
                 df_plot_line = df.groupby("anio", as_index=False).agg(agg_funcs).sort_values("anio")
                 metrica_main = cols_to_plot[0]
                 unidad_main = unidades_metricas.get(metrica_main, "")
@@ -506,45 +523,113 @@ else:
 
                 fig_line = go.Figure()
 
-                # Trazo principal de Evolución Temporal
-                fig_line.add_trace(
-                    go.Scatter(
-                        x=df_plot_line["anio"],
-                        y=df_plot_line[metrica_main],
-                        name=metrica_main,
-                        mode="lines+markers",
-                        marker=dict(
-                            size=[12 if int(a) in anios_sankey_sel else 8 for a in df_plot_line["anio"]],
-                            color=["#ffffff" if int(a) in anios_sankey_sel else "#d4af37" for a in df_plot_line["anio"]],
-                            line=dict(width=2, color="#d4af37"),
-                        ),
-                        line=dict(width=3, color="#d4af37"),
-                        hovertemplate="Año %{x}<br>" + metrica_main + ": %{y:,.2f} " + unidad_main + "<extra></extra>",
+                # Trazo principal según tipo de gráfico seleccionado
+                if tipo_grafico_ev == "Barras":
+                    fig_line.add_trace(
+                        go.Bar(
+                            x=df_plot_line["anio"],
+                            y=df_plot_line[metrica_main],
+                            name=metrica_main,
+                            marker=dict(
+                                color=["#facc15" if int(a) in anios_sankey_sel else "#d4af37" for a in df_plot_line["anio"]],
+                                line=dict(width=1.5, color="#ffffff"),
+                            ),
+                            offsetgroup=0,
+                            hovertemplate="Año %{x}<br>" + metrica_main + ": %{y:,.2f} " + unidad_main + "<extra></extra>",
+                        )
                     )
-                )
-
-                # Segunda métrica si está seleccionada
-                if len(cols_to_plot) == 2:
+                else:
                     fig_line.add_trace(
                         go.Scatter(
                             x=df_plot_line["anio"],
-                            y=df_plot_line[cols_to_plot[1]],
-                            name=cols_to_plot[1],
+                            y=df_plot_line[metrica_main],
+                            name=metrica_main,
                             mode="lines+markers",
-                            marker=dict(size=8, color="#00ACC1", line=dict(width=1.5, color="#ffffff")),
-                            line=dict(width=2.5, color="#00ACC1"),
-                            yaxis="y2",
-                            hovertemplate="Año %{x}<br>" + cols_to_plot[1] + ": %{y:,.2f}<extra></extra>",
+                            fill="tozeroy" if tipo_grafico_ev == "Área" else None,
+                            fillcolor="rgba(212, 175, 55, 0.18)" if tipo_grafico_ev == "Área" else None,
+                            marker=dict(
+                                size=[12 if int(a) in anios_sankey_sel else 8 for a in df_plot_line["anio"]],
+                                color=["#ffffff" if int(a) in anios_sankey_sel else "#d4af37" for a in df_plot_line["anio"]],
+                                line=dict(width=2, color="#d4af37"),
+                            ),
+                            line=dict(width=3, color="#d4af37"),
+                            hovertemplate="Año %{x}<br>" + metrica_main + ": %{y:,.2f} " + unidad_main + "<extra></extra>",
                         )
                     )
 
-                # Rango fijo de ejes para alinear los Sankeys exactamente sobre el punto (x, y)
+                # Segunda métrica si está seleccionada
+                if len(cols_to_plot) == 2:
+                    if tipo_grafico_ev == "Barras":
+                        fig_line.add_trace(
+                            go.Bar(
+                                x=df_plot_line["anio"],
+                                y=df_plot_line[cols_to_plot[1]],
+                                name=cols_to_plot[1],
+                                marker=dict(color="#00ACC1", opacity=0.85),
+                                yaxis="y2",
+                                offsetgroup=1,
+                                hovertemplate="Año %{x}<br>" + cols_to_plot[1] + ": %{y:,.2f}<extra></extra>",
+                            )
+                        )
+                    else:
+                        fig_line.add_trace(
+                            go.Scatter(
+                                x=df_plot_line["anio"],
+                                y=df_plot_line[cols_to_plot[1]],
+                                name=cols_to_plot[1],
+                                mode="lines+markers",
+                                fill="tozeroy" if tipo_grafico_ev == "Área" else None,
+                                fillcolor="rgba(0, 172, 193, 0.14)" if tipo_grafico_ev == "Área" else None,
+                                marker=dict(size=8, color="#00ACC1", line=dict(width=1.5, color="#ffffff")),
+                                line=dict(width=2.5, color="#00ACC1"),
+                                yaxis="y2",
+                                hovertemplate="Año %{x}<br>" + cols_to_plot[1] + ": %{y:,.2f}<extra></extra>",
+                            )
+                        )
+
+                # Línea de tendencia (regresión lineal)
+                if mostrar_tendencia and len(df_plot_line) >= 2:
+                    x_num = df_plot_line["anio"].astype(float).values
+                    y_num = df_plot_line[metrica_main].astype(float).values
+                    slope, intercept = np.polyfit(x_num, y_num, 1)
+                    y_trend = slope * x_num + intercept
+                    fig_line.add_trace(
+                        go.Scatter(
+                            x=df_plot_line["anio"],
+                            y=y_trend,
+                            name=f"Tendencia ({metrica_main})",
+                            mode="lines",
+                            line=dict(color="#ef4444", width=2.2, dash="dash"),
+                            hovertemplate="Año %{x}<br>Tendencia: %{y:,.2f} " + unidad_main + "<extra></extra>",
+                        )
+                    )
+                    if len(cols_to_plot) == 2:
+                        y_num2 = df_plot_line[cols_to_plot[1]].astype(float).values
+                        slope2, intercept2 = np.polyfit(x_num, y_num2, 1)
+                        y_trend2 = slope2 * x_num + intercept2
+                        fig_line.add_trace(
+                            go.Scatter(
+                                x=df_plot_line["anio"],
+                                y=y_trend2,
+                                name=f"Tendencia ({cols_to_plot[1]})",
+                                mode="lines",
+                                yaxis="y2",
+                                line=dict(color="#38bdf8", width=2, dash="dot"),
+                                hovertemplate="Año %{x}<br>Tendencia: %{y:,.2f}<extra></extra>",
+                            )
+                        )
+
+                # Rango fijo de ejes para alinear los Sankeys exactamente sobre el punto/barra (x, y)
                 x_min = float(df_plot_line["anio"].min()) - 0.65
                 x_max = float(df_plot_line["anio"].max()) + 0.65
                 y_vals = df_plot_line[metrica_main].astype(float)
                 y_min_v, y_max_v = float(y_vals.min()), float(y_vals.max())
                 y_pad = (y_max_v - y_min_v) * 0.15 if y_max_v > y_min_v else max(abs(y_max_v) * 0.15, 1.0)
-                y_range_low, y_range_high = y_min_v - y_pad, y_max_v + y_pad
+                if tipo_grafico_ev in ("Barras", "Área"):
+                    y_range_low = min(0.0, y_min_v)
+                    y_range_high = y_max_v + y_pad
+                else:
+                    y_range_low, y_range_high = y_min_v - y_pad, y_max_v + y_pad
 
                 # Verificar si son 2 años y 1 solo cultivo para entrelazar estados directamente arriba
                 cultivos_en_df = [c for c in df["cultivo"].dropna().unique().tolist() if c != "Sin cultivo"]
@@ -580,13 +665,11 @@ else:
                                 x0_ent = max(0.02, mid_x - 0.22)
                                 x1_ent = min(0.98, mid_x + 0.22)
 
-                            # Nodos: [0]=Año 1, [1..N]=Estados Año 1, [N+1..2N]=Estados Año 2 (% var), [2N+1]=Año 2
                             n_est_ent = len(piv_est)
                             nodos_e = [f"{cultivo_unico_lbl} {yr1}"]
                             colores_e = ["#3b82f6"]
                             src_e, tgt_e, val_e, lcol_e = [], [], [], []
 
-                            # Nivel 1: Estados en Año 1
                             for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
                                 est_nom = str(r_e["estado"])
                                 v1 = float(r_e[yr1])
@@ -598,7 +681,6 @@ else:
                                     val_e.append(v1)
                                     lcol_e.append(hex_to_rgba(PALETAS_SANKEY["E"][(idx_i - 1) % len(PALETAS_SANKEY["E"])], 0.35))
 
-                            # Nivel 2: Estados en Año 2 con % de variación entrelazados desde Año 1
                             for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
                                 est_nom = str(r_e["estado"])
                                 v1 = float(r_e[yr1])
@@ -616,7 +698,6 @@ else:
                                 nodos_e.append(lbl_2)
                                 colores_e.append(color_var)
 
-                                # Enlace entrelazado Estado(yr1) -> Estado(yr2)
                                 flujo_medio = max(v1, v2) if (v1 > 0 and v2 > 0) else (v1 if v1 > 0 else v2)
                                 if flujo_medio > 0:
                                     src_e.append(idx_i)
@@ -669,7 +750,6 @@ else:
                             continue
                         val_yr = float(row_yr[metrica_main].iloc[0])
 
-                        # Coordenadas normalizadas exactas del punto (yr_sel, val_yr) en el lienzo
                         x_norm = (float(yr_sel) - x_min) / (x_max - x_min)
                         y_norm = y_domain_line[0] + (y_domain_line[1] - y_domain_line[0]) * ((val_yr - y_range_low) / (y_range_high - y_range_low))
 
@@ -696,8 +776,6 @@ else:
                         df_y["n_est"] = "E|" + df_y["estado"].astype(str)
                         df_y["n_mun"] = "M|" + df_y["municipio"].astype(str)
 
-                        # En orientation="v", Plotly dibuja source arriba y target abajo.
-                        # Invertimos el orden de enlaces para que el primer nivel quede ABAJO (sobre el punto) y el último ARRIBA.
                         if orden_sankey == "Cultivo → Variedad → Estado → Municipio":
                             nivs_v = ["n_mun", "n_est", "n_var", "n_cult"]
                         elif orden_sankey == "Cultivo → Estado → Variedad → Municipio":
@@ -761,6 +839,7 @@ else:
                     plot_bgcolor="#0b1325",
                     paper_bgcolor="#0b1325",
                     hovermode="closest",
+                    barmode="group",
                     font=dict(color="#ffffff", size=10),
                     legend=dict(font=dict(color="#ffffff"), orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0),
                     hoverlabel=dict(bgcolor="#1e293b", font=dict(color="#ffffff")),
