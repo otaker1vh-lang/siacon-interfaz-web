@@ -4,6 +4,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import requests
+from urllib.parse import quote
 import json
 import io
 import unicodedata
@@ -462,14 +463,14 @@ else:
             anios_disp_todos = sorted([int(a) for a in df["anio"].dropna().unique().tolist()])
 
             # -----------------------------------------------------------------
-            # EVOLUCIÓN TEMPORAL CON SANKEY VERTICAL BROTANDO DEL PUNTO DEL AÑO
+            # EVOLUCIÓN TEMPORAL CON SANKEY VERTICAL / ENTRELAZADO POR AÑO
             # -----------------------------------------------------------------
             g_col1, g_col2 = st.columns([2.2, 1])
 
             with g_col1:
                 st.markdown("### 📈 Evolución Temporal con Desglose Sankey por Año")
 
-                ev_c1, ev_c2, ev_c3, ev_c4 = st.columns([1.4, 1.4, 0.9, 0.9])
+                ev_c1, ev_c2, ev_c3, ev_c4 = st.columns([1.4, 1.5, 0.85, 0.85])
                 with ev_c1:
                     default_anios_sk = [ultimo_anio] if ultimo_anio in anios_disp_todos else []
                     anios_sankey_sel = st.multiselect(
@@ -486,11 +487,12 @@ else:
                             "Cultivo → Estado → Municipio",
                             "Cultivo → Variedad → Estado → Municipio",
                             "Cultivo → Estado → Variedad → Municipio",
+                            "Estado → Cultivo → Variedad",
                         ],
                         key="sankey_orden_vertical",
                     )
                 with ev_c3:
-                    top_n_est_sk = st.slider("🗺️ Estados", 1, 15, 5, 1, key="sk_v_est")
+                    top_n_est_sk = st.slider("🗺️ Estados", 1, 15, 6, 1, key="sk_v_est")
                 with ev_c4:
                     top_n_mun_sk = st.slider("🏘️ Municipios", 3, 20, 8, 1, key="sk_v_mun")
 
@@ -536,7 +538,7 @@ else:
                         )
                     )
 
-                # Rango fijo de ejes para alinear los Sankeys verticales exactamente sobre el punto (x, y)
+                # Rango fijo de ejes para alinear los Sankeys exactamente sobre el punto (x, y)
                 x_min = float(df_plot_line["anio"].min()) - 0.65
                 x_max = float(df_plot_line["anio"].max()) + 0.65
                 y_vals = df_plot_line[metrica_main].astype(float)
@@ -544,8 +546,122 @@ else:
                 y_pad = (y_max_v - y_min_v) * 0.15 if y_max_v > y_min_v else max(abs(y_max_v) * 0.15, 1.0)
                 y_range_low, y_range_high = y_min_v - y_pad, y_max_v + y_pad
 
-                # Agregar un Sankey vertical brotando hacia arriba desde cada año seleccionado
-                if tiene_sankey_v:
+                # Verificar si son 2 años y 1 solo cultivo para entrelazar estados directamente arriba
+                cultivos_en_df = [c for c in df["cultivo"].dropna().unique().tolist() if c != "Sin cultivo"]
+                es_entrelazado_estados = (len(anios_sankey_sel) == 2) and (len(cultivos_en_df) == 1)
+
+                if tiene_sankey_v and es_entrelazado_estados:
+                    yr1, yr2 = sorted(anios_sankey_sel)
+                    cultivo_unico_lbl = cultivos_en_df[0]
+                    df_2y = df[(df["anio"].isin([yr1, yr2])) & (df[metrica_main] > 0)].copy()
+                    df_2y = df_2y[~df_2y["estado"].isin(["Nacional", "General"])]
+
+                    if not df_2y.empty:
+                        piv_est = (
+                            df_2y.groupby(["estado", "anio"], as_index=False)[metrica_main]
+                            .agg(op_main)
+                            .pivot_table(index="estado", columns="anio", values=metrica_main, aggfunc="first", fill_value=0.0)
+                            .reset_index()
+                        )
+                        if yr1 not in piv_est.columns:
+                            piv_est[yr1] = 0.0
+                        if yr2 not in piv_est.columns:
+                            piv_est[yr2] = 0.0
+                        piv_est["total_ref"] = piv_est[yr1] + piv_est[yr2]
+                        piv_est = piv_est[piv_est["total_ref"] > 0].sort_values("total_ref", ascending=False).head(top_n_est_sk)
+
+                        if not piv_est.empty:
+                            x_norm_1 = (float(yr1) - x_min) / (x_max - x_min)
+                            x_norm_2 = (float(yr2) - x_min) / (x_max - x_min)
+                            x0_ent = max(0.02, min(x_norm_1, x_norm_2) - 0.06)
+                            x1_ent = min(0.98, max(x_norm_1, x_norm_2) + 0.06)
+                            if (x1_ent - x0_ent) < 0.38:
+                                mid_x = (x0_ent + x1_ent) / 2.0
+                                x0_ent = max(0.02, mid_x - 0.22)
+                                x1_ent = min(0.98, mid_x + 0.22)
+
+                            # Nodos: [0]=Año 1, [1..N]=Estados Año 1, [N+1..2N]=Estados Año 2 (% var), [2N+1]=Año 2
+                            n_est_ent = len(piv_est)
+                            nodos_e = [f"{cultivo_unico_lbl} {yr1}"]
+                            colores_e = ["#3b82f6"]
+                            src_e, tgt_e, val_e, lcol_e = [], [], [], []
+
+                            # Nivel 1: Estados en Año 1
+                            for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
+                                est_nom = str(r_e["estado"])
+                                v1 = float(r_e[yr1])
+                                nodos_e.append(f"{est_nom} ({yr1})")
+                                colores_e.append(PALETAS_SANKEY["E"][(idx_i - 1) % len(PALETAS_SANKEY["E"])])
+                                if v1 > 0:
+                                    src_e.append(0)
+                                    tgt_e.append(idx_i)
+                                    val_e.append(v1)
+                                    lcol_e.append(hex_to_rgba(PALETAS_SANKEY["E"][(idx_i - 1) % len(PALETAS_SANKEY["E"])], 0.35))
+
+                            # Nivel 2: Estados en Año 2 con % de variación entrelazados desde Año 1
+                            for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
+                                est_nom = str(r_e["estado"])
+                                v1 = float(r_e[yr1])
+                                v2 = float(r_e[yr2])
+                                if v1 > 0:
+                                    pct = ((v2 - v1) / v1) * 100.0
+                                    signo = "+" if pct >= 0 else ""
+                                    lbl_2 = f"{est_nom} ({signo}{pct:.1f}%)"
+                                    color_var = "#22c55e" if pct >= 0 else "#ef4444"
+                                else:
+                                    lbl_2 = f"{est_nom} (Nuevo)"
+                                    color_var = "#22c55e"
+
+                                idx_n2 = n_est_ent + idx_i
+                                nodos_e.append(lbl_2)
+                                colores_e.append(color_var)
+
+                                # Enlace entrelazado Estado(yr1) -> Estado(yr2)
+                                flujo_medio = max(v1, v2) if (v1 > 0 and v2 > 0) else (v1 if v1 > 0 else v2)
+                                if flujo_medio > 0:
+                                    src_e.append(idx_i)
+                                    tgt_e.append(idx_n2)
+                                    val_e.append(flujo_medio)
+                                    lcol_e.append(hex_to_rgba(color_var, 0.50))
+
+                            idx_final = 2 * n_est_ent + 1
+                            nodos_e.append(f"{cultivo_unico_lbl} {yr2}")
+                            colores_e.append("#f59e0b")
+
+                            for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
+                                v2 = float(r_e[yr2])
+                                v1 = float(r_e[yr1])
+                                color_var = "#22c55e" if v2 >= v1 else "#ef4444"
+                                if v2 > 0:
+                                    src_e.append(n_est_ent + idx_i)
+                                    tgt_e.append(idx_final)
+                                    val_e.append(v2)
+                                    lcol_e.append(hex_to_rgba(color_var, 0.42))
+
+                            fig_line.add_trace(
+                                go.Sankey(
+                                    orientation="h",
+                                    arrangement="snap",
+                                    domain=dict(x=[x0_ent, x1_ent], y=[0.44, 0.97]),
+                                    node=dict(
+                                        pad=12,
+                                        thickness=16,
+                                        line=dict(color="#0b1325", width=0.8),
+                                        label=nodos_e,
+                                        color=colores_e,
+                                        hovertemplate="%{label}<br>%{value:,.2f} " + unidad_main + "<extra></extra>",
+                                    ),
+                                    link=dict(
+                                        source=src_e,
+                                        target=tgt_e,
+                                        value=val_e,
+                                        color=lcol_e,
+                                        hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad_main + "<extra></extra>",
+                                    ),
+                                )
+                            )
+
+                elif tiene_sankey_v:
                     half_w = 0.13 if len(anios_sankey_sel) == 2 else 0.16
                     for yr_sel in sorted(anios_sankey_sel):
                         row_yr = df_plot_line[df_plot_line["anio"] == yr_sel]
@@ -571,8 +687,9 @@ else:
                         top_e = df_y.groupby("estado", as_index=False)[metrica_main].agg(op_main).sort_values(metrica_main, ascending=False).head(top_n_est_sk)
                         df_y = df_y[df_y["estado"].isin(set(top_e["estado"].tolist()))].copy()
 
-                        top_m = df_y.groupby(["estado", "municipio"], as_index=False)[metrica_main].agg(op_main).sort_values(metrica_main, ascending=False).head(top_n_mun_sk)
-                        df_y = df_y[df_y.apply(lambda r: (r["estado"], r["municipio"]) in set(zip(top_m["estado"], top_m["municipio"])), axis=1)].copy()
+                        if orden_sankey != "Estado → Cultivo → Variedad":
+                            top_m = df_y.groupby(["estado", "municipio"], as_index=False)[metrica_main].agg(op_main).sort_values(metrica_main, ascending=False).head(top_n_mun_sk)
+                            df_y = df_y[df_y.apply(lambda r: (r["estado"], r["municipio"]) in set(zip(top_m["estado"], top_m["municipio"])), axis=1)].copy()
 
                         df_y["n_cult"] = "C|" + df_y["cultivo"].astype(str)
                         df_y["n_var"] = "V|" + df_y["variedad"].astype(str)
@@ -580,11 +697,13 @@ else:
                         df_y["n_mun"] = "M|" + df_y["municipio"].astype(str)
 
                         # En orientation="v", Plotly dibuja source arriba y target abajo.
-                        # Invertimos el orden de enlaces para que Cultivo quede ABAJO (sobre el punto) y Municipios ARRIBA.
+                        # Invertimos el orden de enlaces para que el primer nivel quede ABAJO (sobre el punto) y el último ARRIBA.
                         if orden_sankey == "Cultivo → Variedad → Estado → Municipio":
                             nivs_v = ["n_mun", "n_est", "n_var", "n_cult"]
                         elif orden_sankey == "Cultivo → Estado → Variedad → Municipio":
                             nivs_v = ["n_mun", "n_var", "n_est", "n_cult"]
+                        elif orden_sankey == "Estado → Cultivo → Variedad":
+                            nivs_v = ["n_var", "n_cult", "n_est"]
                         else:
                             nivs_v = ["n_mun", "n_est", "n_cult"]
 
@@ -744,7 +863,7 @@ else:
                     st.plotly_chart(fig_bar, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART)
 
             # -----------------------------------------------------------------
-            # SANKEY ENTRELAZADO DE VARIACIÓN (AL SELECCIONAR 2 AÑOS: ESTADO O CULTIVO)
+            # SANKEY ENTRELAZADO DE VARIACIÓN (2 AÑOS: ESTADO, CULTIVO, VARIEDAD O MUNICIPIO)
             # -----------------------------------------------------------------
             st.markdown("### ⚖️ Entrelazado de Variación entre 2 Años (Sankey Comparativo)")
             if len(anios_disp_todos) >= 2:
@@ -877,6 +996,267 @@ else:
             else:
                 st.info("Amplía el rango de años en la Sección 1 para comparar al menos 2 años.")
 
+            # -----------------------------------------------------------------
+            # FLUJO DE DISTRIBUCIÓN (SANKEY INTERACTIVO COMPLETO)
+            # -----------------------------------------------------------------
+            st.markdown("### 🔀 Flujo de Distribución (Sankey)")
+
+            if "sankey_focus_var" not in st.session_state:
+                st.session_state["sankey_focus_var"] = None
+            if "sankey_focus_est" not in st.session_state:
+                st.session_state["sankey_focus_est"] = None
+
+            sk_c1, sk_c2, sk_c3, sk_c4 = st.columns(4)
+            with sk_c1:
+                anios_disponibles_sk = sorted(df["anio"].dropna().unique().tolist(), reverse=True)
+                opciones_anio_sk = [f"Último año ({int(ultimo_anio)})", "Todos los años del rango"] + [str(int(a)) for a in anios_disponibles_sk]
+                anio_sankey_sel_flujo = st.selectbox("📅 Año para el Sankey", opciones_anio_sk, key="sankey_anio_sel_flujo")
+            with sk_c2:
+                orden_sankey_flujo = st.selectbox(
+                    "🔄 Orden del flujo",
+                    [
+                        "Cultivo → Variedad → Estado → Municipio",
+                        "Cultivo → Estado → Variedad → Municipio",
+                        "Cultivo → Estado → Municipio (Sin variedad)",
+                        "Estado → Cultivo → Variedad",
+                    ],
+                    key="sankey_orden_flujo_completo",
+                )
+            with sk_c3:
+                estados_disp_sk = sorted([e for e in df["estado"].dropna().unique().tolist() if e not in ("Nacional", "General")])
+                max_est_sk = max(2, min(32, len(estados_disp_sk))) if estados_disp_sk else 10
+                val_est_sk = min(8, max_est_sk)
+                top_n_est_flujo = st.slider(
+                    "🗺️ Cantidad de estados",
+                    min_value=1,
+                    max_value=max_est_sk,
+                    value=val_est_sk,
+                    step=1,
+                    key="sankey_top_n_est_flujo",
+                )
+            with sk_c4:
+                top_n_mun_flujo = st.slider(
+                    "🏘️ Cantidad de municipios",
+                    min_value=3,
+                    max_value=30,
+                    value=12,
+                    step=1,
+                    key="sankey_top_n_mun_flujo",
+                )
+
+            if anio_sankey_sel_flujo == "Todos los años del rango":
+                df_sk_base = df.copy()
+                sufijo_anio_sk = f"{anios[0]}-{anios[1]}"
+            elif anio_sankey_sel_flujo.startswith("Último año"):
+                df_sk_base = df[df["anio"] == ultimo_anio].copy()
+                sufijo_anio_sk = str(int(ultimo_anio))
+            else:
+                anio_elegido_sk = int(anio_sankey_sel_flujo)
+                df_sk_base = df[df["anio"] == anio_elegido_sk].copy()
+                sufijo_anio_sk = str(anio_elegido_sk)
+
+            vars_disp_sk = sorted([v for v in df_sk_base["variedad"].dropna().unique().tolist() if str(v).strip() != ""])
+            ests_disp_sk = sorted([e for e in df_sk_base["estado"].dropna().unique().tolist() if e not in ("Nacional", "General")])
+
+            if st.session_state["sankey_focus_var"] not in vars_disp_sk:
+                st.session_state["sankey_focus_var"] = None
+            if st.session_state["sankey_focus_est"] not in ests_disp_sk:
+                st.session_state["sankey_focus_est"] = None
+
+            fk_c1, fk_c2, fk_c3 = st.columns([2, 2, 1])
+            with fk_c1:
+                idx_var = (vars_disp_sk.index(st.session_state["sankey_focus_var"]) + 1) if st.session_state["sankey_focus_var"] in vars_disp_sk else 0
+                sel_var_foco = st.selectbox(
+                    "🔍 Enfocar Variedad (o haz clic en un nodo)",
+                    ["Todas"] + vars_disp_sk,
+                    index=idx_var,
+                    key="sankey_sel_var_foco",
+                )
+                st.session_state["sankey_focus_var"] = None if sel_var_foco == "Todas" else sel_var_foco
+            with fk_c2:
+                idx_est = (ests_disp_sk.index(st.session_state["sankey_focus_est"]) + 1) if st.session_state["sankey_focus_est"] in ests_disp_sk else 0
+                sel_est_foco = st.selectbox(
+                    "🔍 Enfocar Estado (o haz clic en un nodo)",
+                    ["Todos"] + ests_disp_sk,
+                    index=idx_est,
+                    key="sankey_sel_est_foco",
+                )
+                st.session_state["sankey_focus_est"] = None if sel_est_foco == "Todos" else sel_est_foco
+            with fk_c3:
+                st.write("")
+                if st.button("🔄 Restablecer vista", key="btn_reset_sankey", use_container_width=True):
+                    st.session_state["sankey_focus_var"] = None
+                    st.session_state["sankey_focus_est"] = None
+                    st.rerun()
+
+            for metrica_activa in cols_to_plot:
+                unidad = unidades_metricas.get(metrica_activa, "")
+                op_sk = "mean" if metrica_activa in METRICAS_PROMEDIO else "sum"
+
+                df_m = df_sk_base[df_sk_base[metrica_activa] > 0].copy()
+                df_m = df_m[~df_m["estado"].isin(["Nacional", "General"])]
+                df_m = df_m[~df_m["municipio"].isin(["General", "Nacional"])]
+
+                if st.session_state["sankey_focus_var"]:
+                    df_m = df_m[df_m["variedad"] == st.session_state["sankey_focus_var"]].copy()
+                if st.session_state["sankey_focus_est"]:
+                    df_m = df_m[df_m["estado"] == st.session_state["sankey_focus_est"]].copy()
+
+                if df_m.empty:
+                    st.info(f"Sin datos positivos para construir el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
+                    continue
+
+                if not st.session_state["sankey_focus_est"]:
+                    top_ests_df = (
+                        df_m.groupby("estado", as_index=False)[metrica_activa]
+                        .agg(op_sk)
+                        .sort_values(metrica_activa, ascending=False)
+                        .head(top_n_est_flujo)
+                    )
+                    df_m = df_m[df_m["estado"].isin(set(top_ests_df["estado"].tolist()))].copy()
+
+                if orden_sankey_flujo != "Estado → Cultivo → Variedad":
+                    top_muns_df = (
+                        df_m.groupby(["estado", "municipio"], as_index=False)[metrica_activa]
+                        .agg(op_sk)
+                        .sort_values(metrica_activa, ascending=False)
+                        .head(top_n_mun_flujo)
+                    )
+                    top_muns_keys = set(zip(top_muns_df["estado"], top_muns_df["municipio"]))
+                    df_m = df_m[df_m.apply(lambda r: (r["estado"], r["municipio"]) in top_muns_keys, axis=1)].copy()
+                    etiqueta_alcance = f"Top {len(top_muns_keys)} municipios"
+                else:
+                    etiqueta_alcance = f"Top {df_m['estado'].nunique()} estados"
+
+                df_m["n_cult"] = "C|" + df_m["cultivo"].astype(str)
+                df_m["n_var"] = "V|" + df_m["variedad"].astype(str)
+                df_m["n_est"] = "E|" + df_m["estado"].astype(str)
+                df_m["n_mun"] = "M|" + df_m["municipio"].astype(str) + " (" + df_m["estado"].astype(str).str[:3] + ".)"
+
+                if orden_sankey_flujo == "Cultivo → Variedad → Estado → Municipio":
+                    niveles = ["n_cult", "n_var", "n_est", "n_mun"]
+                elif orden_sankey_flujo == "Cultivo → Estado → Variedad → Municipio":
+                    niveles = ["n_cult", "n_est", "n_var", "n_mun"]
+                elif orden_sankey_flujo == "Estado → Cultivo → Variedad":
+                    niveles = ["n_est", "n_cult", "n_var"]
+                else:
+                    niveles = ["n_cult", "n_est", "n_mun"]
+
+                links_list = []
+                for idx_niv in range(len(niveles) - 1):
+                    col_src, col_tgt = niveles[idx_niv], niveles[idx_niv + 1]
+                    l_df = (
+                        df_m.groupby([col_src, col_tgt], as_index=False)[metrica_activa]
+                        .agg(op_sk)
+                        .rename(columns={col_src: "src", col_tgt: "tgt", metrica_activa: "val"})
+                    )
+                    links_list.append(l_df)
+
+                links_df = pd.concat(links_list, ignore_index=True)
+                links_df = links_df[links_df["val"] > 0]
+
+                if links_df.empty:
+                    st.info(f"Sin enlaces suficientes para el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
+                    continue
+
+                nodos_unicos = list(dict.fromkeys(links_df["src"].tolist() + links_df["tgt"].tolist()))
+                idx_map = {n: i for i, n in enumerate(nodos_unicos)}
+
+                contadores_nivel = {"C": 0, "V": 0, "E": 0, "M": 0}
+                node_labels, node_colors, node_color_map = [], [], {}
+
+                for n in nodos_unicos:
+                    prefijo, etiqueta = n.split("|", 1)
+                    paleta = PALETAS_SANKEY.get(prefijo, ["#64748b"])
+                    c_hex = paleta[contadores_nivel.get(prefijo, 0) % len(paleta)]
+                    contadores_nivel[prefijo] = contadores_nivel.get(prefijo, 0) + 1
+                    node_labels.append(etiqueta)
+                    node_colors.append(c_hex)
+                    node_color_map[n] = c_hex
+
+                link_colors = [hex_to_rgba(node_color_map.get(s, "#94a3b8"), 0.42) for s in links_df["src"]]
+
+                foco_desc = []
+                if st.session_state["sankey_focus_var"]:
+                    foco_desc.append(f"Variedad: {st.session_state['sankey_focus_var']}")
+                if st.session_state["sankey_focus_est"]:
+                    foco_desc.append(f"Estado: {st.session_state['sankey_focus_est']}")
+                foco_txt = f" | {' · '.join(foco_desc)}" if foco_desc else ""
+
+                fig_sankey = go.Figure(
+                    data=[
+                        go.Sankey(
+                            arrangement="snap",
+                            node=dict(
+                                pad=18,
+                                thickness=20,
+                                line=dict(color="#0b1325", width=1.0),
+                                label=node_labels,
+                                color=node_colors,
+                                customdata=nodos_unicos,
+                                hovertemplate="%{label}<br>Total: %{value:,.2f} " + unidad + "<extra></extra>",
+                            ),
+                            link=dict(
+                                source=[idx_map[s] for s in links_df["src"]],
+                                target=[idx_map[t] for t in links_df["tgt"]],
+                                value=links_df["val"].tolist(),
+                                color=link_colors,
+                                hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad + "<extra></extra>",
+                            ),
+                        )
+                    ]
+                )
+
+                fig_sankey.update_layout(
+                    title=dict(
+                        text=f"Sankey de {metrica_activa} ({unidad}) — {sufijo_anio_sk} ({etiqueta_alcance}{foco_txt})",
+                        font=dict(color="#ffffff", size=16),
+                    ),
+                    font=dict(color="#ffffff", size=12),
+                    paper_bgcolor="#0b1325",
+                    plot_bgcolor="#0b1325",
+                    margin=dict(l=15, r=15, t=48, b=15),
+                    height=500,
+                )
+
+                try:
+                    ev_sk = st.plotly_chart(
+                        fig_sankey,
+                        use_container_width=True,
+                        theme=None,
+                        config=PLOTLY_PNG_CONFIG_CHART,
+                        on_select="rerun",
+                        selection_mode="points",
+                        key=f"sankey_chart_flujo_{metrica_activa}",
+                    )
+                    if ev_sk and isinstance(ev_sk, dict):
+                        pts = ev_sk.get("selection", {}).get("points", [])
+                        if pts:
+                            pt0 = pts[0]
+                            p_idx = pt0.get("point_number")
+                            if p_idx is None:
+                                p_idx = pt0.get("pointIndex")
+                            if p_idx is not None and 0 <= int(p_idx) < len(nodos_unicos):
+                                nodo_clic = nodos_unicos[int(p_idx)]
+                                pref_c, val_c = nodo_clic.split("|", 1)
+                                if pref_c == "V" and st.session_state["sankey_focus_var"] != val_c:
+                                    st.session_state["sankey_focus_var"] = val_c
+                                    st.rerun()
+                                elif pref_c == "E" and st.session_state["sankey_focus_est"] != val_c:
+                                    st.session_state["sankey_focus_est"] = val_c
+                                    st.rerun()
+                except TypeError:
+                    st.plotly_chart(
+                        fig_sankey,
+                        use_container_width=True,
+                        theme=None,
+                        config=PLOTLY_PNG_CONFIG_CHART,
+                        key=f"sankey_chart_flujo_{metrica_activa}",
+                    )
+
+            # -----------------------------------------------------------------
+            # RESUMEN DETALLADO POR VARIABLE Y VARIACIÓN ANUAL
+            # -----------------------------------------------------------------
             st.markdown("### 📋 Resumen Detallado por Variable y Variación Anual")
             df_resumen = df.groupby("anio", as_index=False).agg(agg_funcs).sort_values("anio")
 
@@ -1234,7 +1614,10 @@ if btn_mapa_rapido:
 
                         st.markdown("<br><hr>", unsafe_allow_html=True)
 
-# ----------------- ANÁLISIS PROFUNDO (CLOUD RUN) -----------------
+# ----------------- ANÁLISIS PROFUNDO (CLOUD RUN) CON VALIDACIÓN DE EXCEL -----------------
+if "ia_reporte_cache" not in st.session_state:
+    st.session_state["ia_reporte_cache"] = None
+
 if btn_ia_completo:
     if not metricas_seleccionadas:
         st.error("⚠️ Define al menos una 'Métrica' en la Sección 1.")
@@ -1272,38 +1655,70 @@ if btn_ia_completo:
         with st.spinner("🧠 El Agente SIACON está analizando el clima, sequía y generando el reporte..."):
             try:
                 respuesta = requests.post(API_URL, json={"pregunta": prompt_agente}, timeout=900)
+                respuesta.raise_for_status()
                 datos = respuesta.json()
 
                 if datos.get("ok"):
                     archivos = datos.get("archivos", [])
                     texto_respuesta = datos.get("respuesta", "")
+                    excel_descargas = []
+                    errores_descarga = []
 
-                    documentos = [f for f in archivos if f.lower().endswith((".xlsx", ".txt"))]
+                    for doc in archivos:
+                        if str(doc).lower().endswith(".xlsx"):
+                            nombre_doc = str(doc).split("/")[-1]
+                            ruta_rel = str(doc).lstrip("/")
+                            url_doc = f"{BASE_FILE_URL}{quote(ruta_rel, safe='/')}"
+                            try:
+                                r_doc = requests.get(url_doc, timeout=120)
+                                contenido = r_doc.content
+                                # Verificar firma ZIP/XLSX válida (PK\x03\x04) para evitar archivos dañados
+                                if r_doc.status_code == 200 and contenido[:4] == b"PK\x03\x04":
+                                    excel_descargas.append({"nombre": nombre_doc, "bytes": contenido})
+                                else:
+                                    errores_descarga.append(
+                                        f"No se pudo validar {nombre_doc} (HTTP {r_doc.status_code}). Verifica que el archivo exista en {url_doc}."
+                                    )
+                            except Exception as e_dl:
+                                errores_descarga.append(f"Error descargando {nombre_doc}: {e_dl}")
 
-                    res_col1, res_col2 = st.columns([1, 1.2])
-
-                    with res_col1:
-                        st.markdown("### 📥 Descargar Matrices de Excel")
-                        for doc in documentos:
-                            nombre_doc = doc.split("/")[-1]
-                            if ".xlsx" in nombre_doc:
-                                doc_bytes = requests.get(f"{BASE_FILE_URL}{doc}").content
-                                st.download_button(
-                                    label=f"⬇️ {nombre_doc}", data=doc_bytes, file_name=nombre_doc,
-                                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True
-                                )
-
-                    with res_col2:
-                        st.markdown("### 🧠 Reporte Agroclimático Ejecutivo")
-                        if "ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO" in texto_respuesta:
-                            analisis_limpio = texto_respuesta.split("ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO")[-1].strip("=\n ")
-                            st.markdown(f'<div class="analisis-box">{analisis_limpio}</div>', unsafe_allow_html=True)
-                        else:
-                            st.info(texto_respuesta)
-
+                    st.session_state["ia_reporte_cache"] = {
+                        "excels": excel_descargas,
+                        "errores": errores_descarga,
+                        "texto": texto_respuesta,
+                    }
                 else:
                     st.error(f"❌ Error del agente: {datos.get('error', 'Desconocido')}")
             except requests.exceptions.ReadTimeout:
                 st.error("❌ El servidor tardó demasiado en responder (Timeout). Intenta reducir el rango de años.")
             except Exception as e:
                 st.error(f"❌ Error de conexión al contenedor: {e}")
+
+# Mostrar resultados persistentes en session_state para que el botón de descarga no desaparezca al hacer clic
+if st.session_state.get("ia_reporte_cache"):
+    cache_ia = st.session_state["ia_reporte_cache"]
+    res_col1, res_col2 = st.columns([1, 1.2])
+
+    with res_col1:
+        st.markdown("### 📥 Descargar Matrices de Excel")
+        if cache_ia["excels"]:
+            for idx_x, item_x in enumerate(cache_ia["excels"]):
+                st.download_button(
+                    label=f"⬇️ {item_x['nombre']}",
+                    data=item_x["bytes"],
+                    file_name=item_x["nombre"],
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                    key=f"dl_excel_ia_{idx_x}_{item_x['nombre']}",
+                )
+        for err_dl in cache_ia["errores"]:
+            st.warning(f"⚠️ {err_dl}")
+
+    with res_col2:
+        st.markdown("### 🧠 Reporte Agroclimático Ejecutivo")
+        texto_respuesta = cache_ia["texto"]
+        if "ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO" in texto_respuesta:
+            analisis_limpio = texto_respuesta.split("ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO")[-1].strip("=\n ")
+            st.markdown(f'<div class="analisis-box">{analisis_limpio}</div>', unsafe_allow_html=True)
+        else:
+            st.info(texto_respuesta)
