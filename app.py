@@ -1453,53 +1453,6 @@ else:
                     key=f"sankey_chart_flujo_{metrica_activa}",
                 )
 
-                fig_sankey.update_layout(
-                    title=dict(
-                        text=f"Sankey de {metrica_activa} ({unidad}) — {sufijo_anio_sk} ({etiqueta_alcance}{foco_txt})",
-                        font=dict(color="#ffffff", size=16),
-                    ),
-                    font=dict(color="#ffffff", size=12),
-                    paper_bgcolor="#0b1325",
-                    plot_bgcolor="#0b1325",
-                    margin=dict(l=15, r=15, t=48, b=15),
-                    height=500,
-                )
-
-                try:
-                    ev_sk = st.plotly_chart(
-                        fig_sankey,
-                        use_container_width=True,
-                        theme=None,
-                        config=PLOTLY_PNG_CONFIG_CHART,
-                        on_select="rerun",
-                        selection_mode="points",
-                        key=f"sankey_chart_flujo_{metrica_activa}",
-                    )
-                    if ev_sk and isinstance(ev_sk, dict):
-                        pts = ev_sk.get("selection", {}).get("points", [])
-                        if pts:
-                            pt0 = pts[0]
-                            p_idx = pt0.get("point_number")
-                            if p_idx is None:
-                                p_idx = pt0.get("pointIndex")
-                            if p_idx is not None and 0 <= int(p_idx) < len(nodos_unicos):
-                                nodo_clic = nodos_unicos[int(p_idx)]
-                                pref_c, val_c = nodo_clic.split("|", 1)
-                                if pref_c == "V" and st.session_state["sankey_focus_var"] != val_c:
-                                    st.session_state["sankey_focus_var"] = val_c
-                                    st.rerun()
-                                elif pref_c == "E" and st.session_state["sankey_focus_est"] != val_c:
-                                    st.session_state["sankey_focus_est"] = val_c
-                                    st.rerun()
-                except TypeError:
-                    st.plotly_chart(
-                        fig_sankey,
-                        use_container_width=True,
-                        theme=None,
-                        config=PLOTLY_PNG_CONFIG_CHART,
-                        key=f"sankey_chart_flujo_{metrica_activa}",
-                    )
-
             # -----------------------------------------------------------------
             # RESUMEN DETALLADO POR VARIABLE Y VARIACIÓN ANUAL
             # -----------------------------------------------------------------
