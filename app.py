@@ -1309,28 +1309,148 @@ else:
                     foco_desc.append(f"Estado: {st.session_state['sankey_focus_est']}")
                 foco_txt = f" | {' · '.join(foco_desc)}" if foco_desc else ""
 
+                # Calcular posiciones iniciales ordenadas por nivel para colocar etiquetas por fuera
+                col_a_prefijo = {"cultivo": "C", "variedad": "V", "estado": "E", "municipio": "M"}
+                prefijos_orden = [col_a_prefijo[d] for d in dims_flujo_activo]
+                n_cols_sk = len(prefijos_orden)
+
+                # Valor total por nodo para ordenar verticalmente de mayor a menor dentro de cada columna
+                tot_src = links_df.groupby("src")["val"].sum().to_dict()
+                tot_tgt = links_df.groupby("tgt")["val"].sum().to_dict()
+                val_nodo = {n: max(tot_src.get(n, 0.0), tot_tgt.get(n, 0.0)) for n in nodos_unicos}
+
+                nodos_por_col = {p: [] for p in prefijos_orden}
+                for n in nodos_unicos:
+                    p_n = n.split("|", 1)[0]
+                    if p_n in nodos_por_col:
+                        nodos_por_col[p_n].append(n)
+                for p_n in nodos_por_col:
+                    nodos_por_col[p_n].sort(key=lambda x: val_nodo.get(x, 0.0), reverse=True)
+
+                x_dom_0, x_dom_1 = 0.20, 0.80
+                y_dom_0, y_dom_1 = 0.04, 0.90
+
+                node_x_pos, node_y_pos = [], []
+                node_labels_plot = []
+                anotaciones_ext = []
+
+                # Encabezados de cada nivel por fuera (parte superior)
+                nombres_nivel = {"C": "Cultivo", "V": "Variedad", "E": "Estado", "M": "Municipio"}
+                for col_i, pref_col in enumerate(prefijos_orden):
+                    x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sk - 1 else col_i / (n_cols_sk - 1))
+                    x_paper_col = x_dom_0 + x_col_rel * (x_dom_1 - x_dom_0)
+                    anotaciones_ext.append(
+                        dict(
+                            x=x_paper_col,
+                            y=0.96,
+                            xref="paper",
+                            yref="paper",
+                            text=f"<b>{nombres_nivel.get(pref_col, '')}</b>",
+                            showarrow=False,
+                            xanchor="center",
+                            font=dict(color="#d4af37", size=12),
+                        )
+                    )
+
+                for n in nodos_unicos:
+                    pref_n, etiq_n = n.split("|", 1)
+                    col_i = prefijos_orden.index(pref_n)
+                    lista_col = nodos_por_col[pref_n]
+                    pos_i = lista_col.index(n)
+                    n_en_col = len(lista_col)
+
+                    x_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sk - 1 else col_i / (n_cols_sk - 1))
+                    y_rel = 0.5 if n_en_col == 1 else (0.04 + 0.92 * (pos_i / (n_en_col - 1)))
+
+                    node_x_pos.append(x_rel)
+                    node_y_pos.append(y_rel)
+
+                    # Coordenada Y en paper (invertida respecto a node.y de Sankey)
+                    y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
+
+                    # Primera y última columna: nombres por fuera del gráfico (izquierda y derecha)
+                    if col_i == 0:
+                        node_labels_plot.append("")
+                        anotaciones_ext.append(
+                            dict(
+                                x=x_dom_0 - 0.015,
+                                y=y_paper,
+                                xref="paper",
+                                yref="paper",
+                                text=etiq_n,
+                                showarrow=False,
+                                xanchor="right",
+                                yanchor="middle",
+                                font=dict(color="#ffffff", size=11),
+                            )
+                        )
+                    elif col_i == n_cols_sk - 1:
+                        node_labels_plot.append("")
+                        anotaciones_ext.append(
+                            dict(
+                                x=x_dom_1 + 0.015,
+                                y=y_paper,
+                                xref="paper",
+                                yref="paper",
+                                text=etiq_n,
+                                showarrow=False,
+                                xanchor="left",
+                                yanchor="middle",
+                                font=dict(color="#ffffff", size=11),
+                            )
+                        )
+                    else:
+                        # Columnas intermedias conservan su etiqueta sobre el nodo
+                        node_labels_plot.append(etiq_n)
+
                 fig_sankey = go.Figure(
                     data=[
                         go.Sankey(
-                            arrangement="snap",
+                            arrangement="freeform",
+                            domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
                             node=dict(
                                 pad=18,
                                 thickness=20,
                                 line=dict(color="#0b1325", width=1.0),
-                                label=node_labels,
+                                label=node_labels_plot,
+                                x=node_x_pos,
+                                y=node_y_pos,
                                 color=node_colors,
-                                customdata=nodos_unicos,
-                                hovertemplate="%{label}<br>Total: %{value:,.2f} " + unidad + "<extra></extra>",
+                                customdata=node_labels,
+                                hovertemplate="%{customdata}<br>Total: %{value:,.2f} " + unidad + "<extra></extra>",
                             ),
                             link=dict(
                                 source=[idx_map[s] for s in links_df["src"]],
                                 target=[idx_map[t] for t in links_df["tgt"]],
                                 value=links_df["val"].tolist(),
                                 color=link_colors,
-                                hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad + "<extra></extra>",
+                                hovertemplate="%{source.customdata} → %{target.customdata}<br>%{value:,.2f} " + unidad + "<extra></extra>",
                             ),
                         )
                     ]
+                )
+
+                fig_sankey.update_layout(
+                    title=dict(
+                        text=f"Sankey de {metrica_activa} ({unidad}) — {sufijo_anio_sk} ({etiqueta_alcance}{foco_txt})",
+                        font=dict(color="#ffffff", size=16),
+                    ),
+                    font=dict(color="#ffffff", size=12),
+                    paper_bgcolor="#0b1325",
+                    plot_bgcolor="#0b1325",
+                    annotations=anotaciones_ext,
+                    uirevision=f"sankey_{metrica_activa}_{orden_sankey_flujo}_{sufijo_anio_sk}",
+                    margin=dict(l=20, r=20, t=55, b=20),
+                    height=540,
+                )
+
+                # Sin on_select="rerun" para que arrastrar y soltar nodos NO recargue ni reinicie su posición
+                st.plotly_chart(
+                    fig_sankey,
+                    use_container_width=True,
+                    theme=None,
+                    config=PLOTLY_PNG_CONFIG_CHART,
+                    key=f"sankey_chart_flujo_{metrica_activa}",
                 )
 
                 fig_sankey.update_layout(
