@@ -197,6 +197,83 @@ unidades_metricas = {
 
 METRICAS_PROMEDIO = {"Rendimiento", "Precio medio rural", "Índice de siniestralidad"}
 
+GRUPOS_CULTIVOS_OPCIONES = [
+    "Todos",
+    "Alimentación y Agroindustriales",
+    "Alimentación, Agroindustriales y Ornamentales",
+    "Viveros, semillas para siembra y cultivos en m²/plantas/gruesas/manojos",
+]
+
+def _clausula_grupo_cultivos(grupo_sel: str) -> str:
+    """Devuelve la condición SQL para filtrar cultivos según su clasificación productiva y unidad de medida."""
+    if not grupo_sel or grupo_sel == "Todos":
+        return ""
+
+    cond_no_tonelada = (
+        "("
+        "COALESCE(u.nomunidad, '') ILIKE '%planta%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%gruesa%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%manojo%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%m2%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%m²%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%metro%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%pieza%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%docena%'"
+        ")"
+    )
+
+    cond_vivero_semilla = (
+        "("
+        "COALESCE(c.nomcultivo, '') ILIKE '%semilla%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%vivero%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%planta%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%esqueje%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%almácigo%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%almacigo%'"
+        ")"
+    )
+
+    cond_ornamental = (
+        "("
+        "COALESCE(c.nomcultivo, '') ILIKE '%flor%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%rosa%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%crisantemo%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%clavel%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%gladiola%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%nochebuena%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%cempasuchil%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%cempasúchil%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%gerbera%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%lilium%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%orquidea%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%orquídea%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%anturio%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%follaje%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%ornamental%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%terciopelo%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%nube%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%alhel%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%azucena%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%tulip%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%ave del para%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%agapando%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%alstroemeria%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%statice%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%margarita%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%pasto%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%arbol de navidad%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%árbol de navidad%'"
+        ")"
+    )
+
+    if grupo_sel == "Alimentación y Agroindustriales":
+        return f" AND NOT ({cond_no_tonelada} OR {cond_vivero_semilla} OR {cond_ornamental})"
+    if grupo_sel == "Alimentación, Agroindustriales y Ornamentales":
+        return f" AND ((NOT ({cond_no_tonelada} OR {cond_vivero_semilla})) OR {cond_ornamental})"
+    if grupo_sel == "Viveros, semillas para siembra y cultivos en m²/plantas/gruesas/manojos":
+        return f" AND ({cond_no_tonelada} OR {cond_vivero_semilla})"
+    return ""
+
 def hex_to_rgba(hex_color: str, alpha: float = 0.42) -> str:
     h = hex_color.lstrip("#")
     r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
@@ -418,6 +495,14 @@ with c7:
 with c8:
     anios = st.slider("📅 RANGO DE AÑOS", 2003, 2025, (2018, 2025))
 
+# Regla de clasificación de cultivos
+grupo_cultivos_sel = st.selectbox(
+    "🧺 GRUPO / CLASIFICACIÓN DE CULTIVOS",
+    GRUPOS_CULTIVOS_OPCIONES,
+    index=0,
+    key="filtro_grupo_cultivos",
+)
+
 st.markdown("---")
 
 datos_disponibles = False
@@ -468,9 +553,13 @@ else:
     LEFT JOIN cat_variedad v ON a.idcultivo = v.idcultivo AND a.idvariedad = v.idvariedad
     LEFT JOIN cat_ciclo ci ON a.idciclo = ci.idciclo
     LEFT JOIN cat_modalidad mo ON a.idmodalidad = mo.idmodalidad
+    LEFT JOIN cat_unidadmedida u ON a.idunidadmedida = u.idunidadmedida
     WHERE a.anio BETWEEN :anio_inicio AND :anio_fin
     """
     params = {"anio_inicio": anios[0], "anio_fin": anios[1]}
+
+    # Regla de grupo/clasificación de cultivos
+    query += _clausula_grupo_cultivos(grupo_cultivos_sel)
 
     # Filtro combinado de múltiples cultivos y sus variedades específicas
     if cultivos_seleccionados:
@@ -478,7 +567,7 @@ else:
         for c_idx, cult in enumerate(cultivos_seleccionados):
             c_key = f"cult_{c_idx}"
             params[c_key] = cult
-            cult_cond = f"c.nomcultivo ILIKE :{c_key}"
+            cult_cond = f"LOWER(TRIM(c.nomcultivo)) = LOWER(TRIM(:{c_key}))"
 
             vars_cult = variedades_por_cultivo.get(cult, [])
             if vars_cult:
@@ -486,7 +575,7 @@ else:
                 for v_idx, var in enumerate(vars_cult):
                     v_key = f"var_{c_idx}_{v_idx}"
                     params[v_key] = var
-                    var_or_clauses.append(f"v.nomvariedad ILIKE :{v_key}")
+                    var_or_clauses.append(f"LOWER(TRIM(v.nomvariedad)) = LOWER(TRIM(:{v_key}))")
                 cultivo_or_clauses.append(f"({cult_cond} AND ({' OR '.join(var_or_clauses)}))")
             else:
                 cultivo_or_clauses.append(f"({cult_cond})")
@@ -496,30 +585,39 @@ else:
         for v_idx, var in enumerate(variedades_globales):
             v_key = f"var_g_{v_idx}"
             params[v_key] = var
-            var_global_clauses.append(f"v.nomvariedad ILIKE :{v_key}")
+            var_global_clauses.append(f"LOWER(TRIM(v.nomvariedad)) = LOWER(TRIM(:{v_key}))")
         query += f" AND ({' OR '.join(var_global_clauses)})"
 
+    # Coincidencia exacta para Estado (evita que "Baja California" incluya "Baja California Sur")
     if estado_input != "Todos" and estado_input.lower() not in ["nacional"]:
-        query += " AND e.nomestado ILIKE :estado"
-        params["estado"] = f"%{estado_input}%"
-    if municipio_input:
-        query += " AND m.nommunicipio ILIKE :municipio"
-        params["municipio"] = f"%{municipio_input}%"
+        query += " AND LOWER(TRIM(e.nomestado)) = LOWER(TRIM(:estado))"
+        params["estado"] = estado_input
+
+    # Coincidencia exacta para Municipio(s) separados por coma (evita cruces parciales de nombres)
+    if municipio_input and municipio_input.strip():
+        muns_limpios = [m.strip() for m in municipio_input.split(",") if m.strip()]
+        if muns_limpios:
+            mun_clauses = []
+            for m_idx, m_val in enumerate(muns_limpios):
+                m_key = f"municipio_{m_idx}"
+                mun_clauses.append(f"LOWER(TRIM(m.nommunicipio)) = LOWER(TRIM(:{m_key}))")
+                params[m_key] = m_val
+            query += f" AND ({' OR '.join(mun_clauses)})"
 
     if ciclos:
         ciclo_conditions = []
         for idx, cic in enumerate(ciclos):
             key = f"ciclo_{idx}"
-            ciclo_conditions.append(f"ci.nomciclo ILIKE :{key}")
-            params[key] = f"%{cic}%"
+            ciclo_conditions.append(f"LOWER(TRIM(ci.nomciclo)) = LOWER(TRIM(:{key}))")
+            params[key] = cic
         query += f" AND ({' OR '.join(ciclo_conditions)})"
 
     if modalidades:
         mod_conditions = []
         for idx, mod in enumerate(modalidades):
             key = f"mod_{idx}"
-            mod_conditions.append(f"mo.nommodalidad ILIKE :{key}")
-            params[key] = f"%{mod}%"
+            mod_conditions.append(f"LOWER(TRIM(mo.nommodalidad)) = LOWER(TRIM(:{key}))")
+            params[key] = mod
         query += f" AND ({' OR '.join(mod_conditions)})"
 
     query += " GROUP BY a.anio, c.nomcultivo, v.nomvariedad, e.nomestado, m.nommunicipio ORDER BY a.anio"
@@ -540,41 +638,15 @@ else:
             anios_disp_todos = sorted([int(a) for a in df["anio"].dropna().unique().tolist()])
 
             # -----------------------------------------------------------------
-            # EVOLUCIÓN TEMPORAL CON SANKEY VERTICAL / ENTRELAZADO POR AÑO
+            # EVOLUCIÓN TEMPORAL CON DESGLOSE SANKEY ACTIVABLE POR AÑO
             # -----------------------------------------------------------------
             g_col1, g_col2 = st.columns([2.2, 1])
 
             with g_col1:
                 st.markdown("### 📈 Evolución Temporal con Desglose Sankey por Año")
 
-                ev_c1, ev_c2, ev_c3, ev_c4 = st.columns([1.4, 1.5, 0.85, 0.85])
-                with ev_c1:
-                    default_anios_sk = [ultimo_anio] if ultimo_anio in anios_disp_todos else []
-                    anios_sankey_sel = st.multiselect(
-                        "📅 Año(s) para brotar Sankey (1 o 2)",
-                        options=anios_disp_todos,
-                        default=default_anios_sk,
-                        max_selections=2,
-                        key="anios_sankey_vertical",
-                    )
-                with ev_c2:
-                    orden_sankey = st.selectbox(
-                        "🔄 Flujo vertical (abajo → arriba)",
-                        [
-                            "Cultivo → Estado → Municipio",
-                            "Cultivo → Variedad → Estado → Municipio",
-                            "Cultivo → Estado → Variedad → Municipio",
-                            "Estado → Cultivo → Variedad",
-                        ],
-                        key="sankey_orden_vertical",
-                    )
-                with ev_c3:
-                    top_n_est_sk = st.slider("🗺️ Estados", 1, 15, 6, 1, key="sk_v_est")
-                with ev_c4:
-                    top_n_mun_sk = st.slider("🏘️ Municipios", 3, 20, 8, 1, key="sk_v_mun")
-
-                # Controles de tipo de gráfico y línea de tendencia
-                opt_c1, opt_c2 = st.columns([1, 1])
+                # Controles principales: tipo de gráfico, tendencia y activador del menú Sankey
+                opt_c1, opt_c2, opt_c3 = st.columns([1.1, 1.1, 1.3])
                 with opt_c1:
                     tipo_grafico_ev = st.selectbox(
                         "📊 Tipo de gráfico",
@@ -588,13 +660,52 @@ else:
                         value=False,
                         key="ev_mostrar_tendencia",
                     )
+                with opt_c3:
+                    st.write("")
+                    activar_sankey_ev = st.checkbox(
+                        "🔀 Activar desglose Sankey",
+                        value=False,
+                        key="ev_activar_sankey",
+                    )
+
+                anios_sankey_sel = []
+                orden_sankey = "Cultivo → Estado → Municipio"
+                top_n_est_sk = 6
+                top_n_mun_sk = 8
+
+                if activar_sankey_ev:
+                    ev_c1, ev_c2, ev_c3, ev_c4 = st.columns([1.4, 1.5, 0.85, 0.85])
+                    with ev_c1:
+                        default_anios_sk = [ultimo_anio] if ultimo_anio in anios_disp_todos else []
+                        anios_sankey_sel = st.multiselect(
+                            "📅 Año(s) para brotar Sankey (1 o 2)",
+                            options=anios_disp_todos,
+                            default=default_anios_sk,
+                            max_selections=2,
+                            key="anios_sankey_vertical",
+                        )
+                    with ev_c2:
+                        orden_sankey = st.selectbox(
+                            "🔄 Flujo vertical (abajo → arriba)",
+                            [
+                                "Cultivo → Estado → Municipio",
+                                "Cultivo → Variedad → Estado → Municipio",
+                                "Cultivo → Estado → Variedad → Municipio",
+                                "Estado → Cultivo → Variedad",
+                            ],
+                            key="sankey_orden_vertical",
+                        )
+                    with ev_c3:
+                        top_n_est_sk = st.slider("🗺️ Estados", 1, 15, 6, 1, key="sk_v_est")
+                    with ev_c4:
+                        top_n_mun_sk = st.slider("🏘️ Municipios", 3, 20, 8, 1, key="sk_v_mun")
 
                 df_plot_line = df.groupby("anio", as_index=False).agg(agg_funcs).sort_values("anio")
                 metrica_main = cols_to_plot[0]
                 unidad_main = unidades_metricas.get(metrica_main, "")
                 op_main = "mean" if metrica_main in METRICAS_PROMEDIO else "sum"
 
-                tiene_sankey_v = len(anios_sankey_sel) > 0
+                tiene_sankey_v = activar_sankey_ev and (len(anios_sankey_sel) > 0)
                 y_domain_line = [0.0, 0.36] if tiene_sankey_v else [0.0, 1.0]
 
                 fig_line = go.Figure()
@@ -1205,7 +1316,7 @@ else:
             with fk_c1:
                 idx_var = (vars_disp_sk.index(st.session_state["sankey_focus_var"]) + 1) if st.session_state["sankey_focus_var"] in vars_disp_sk else 0
                 sel_var_foco = st.selectbox(
-                    "🔍 Enfocar Variedad (o haz clic en un nodo)",
+                    "🔍 Enfocar Variedad",
                     ["Todas"] + vars_disp_sk,
                     index=idx_var,
                     key="sankey_sel_var_foco",
@@ -1214,7 +1325,7 @@ else:
             with fk_c2:
                 idx_est = (ests_disp_sk.index(st.session_state["sankey_focus_est"]) + 1) if st.session_state["sankey_focus_est"] in ests_disp_sk else 0
                 sel_est_foco = st.selectbox(
-                    "🔍 Enfocar Estado (o haz clic en un nodo)",
+                    "🔍 Enfocar Estado",
                     ["Todos"] + ests_disp_sk,
                     index=idx_est,
                     key="sankey_sel_est_foco",
@@ -1246,7 +1357,6 @@ else:
                     st.info(f"Sin datos positivos para construir el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
                     continue
 
-                # Aplicar top N dinámico según las variables controladas por los dos sliders
                 for dim_lim, val_lim in ((dim_slider_1, top_n_s1), (dim_slider_2, top_n_s2)):
                     if dim_lim == "estado" and st.session_state["sankey_focus_est"]:
                         continue
@@ -1309,12 +1419,11 @@ else:
                     foco_desc.append(f"Estado: {st.session_state['sankey_focus_est']}")
                 foco_txt = f" | {' · '.join(foco_desc)}" if foco_desc else ""
 
-                # Calcular posiciones iniciales ordenadas por nivel para colocar etiquetas por fuera
+                # Posiciones iniciales ordenadas por nivel y etiquetas por fuera del gráfico
                 col_a_prefijo = {"cultivo": "C", "variedad": "V", "estado": "E", "municipio": "M"}
                 prefijos_orden = [col_a_prefijo[d] for d in dims_flujo_activo]
                 n_cols_sk = len(prefijos_orden)
 
-                # Valor total por nodo para ordenar verticalmente de mayor a menor dentro de cada columna
                 tot_src = links_df.groupby("src")["val"].sum().to_dict()
                 tot_tgt = links_df.groupby("tgt")["val"].sum().to_dict()
                 val_nodo = {n: max(tot_src.get(n, 0.0), tot_tgt.get(n, 0.0)) for n in nodos_unicos}
@@ -1334,7 +1443,6 @@ else:
                 node_labels_plot = []
                 anotaciones_ext = []
 
-                # Encabezados de cada nivel por fuera (parte superior)
                 nombres_nivel = {"C": "Cultivo", "V": "Variedad", "E": "Estado", "M": "Municipio"}
                 for col_i, pref_col in enumerate(prefijos_orden):
                     x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sk - 1 else col_i / (n_cols_sk - 1))
@@ -1365,10 +1473,8 @@ else:
                     node_x_pos.append(x_rel)
                     node_y_pos.append(y_rel)
 
-                    # Coordenada Y en paper (invertida respecto a node.y de Sankey)
                     y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
 
-                    # Primera y última columna: nombres por fuera del gráfico (izquierda y derecha)
                     if col_i == 0:
                         node_labels_plot.append("")
                         anotaciones_ext.append(
@@ -1400,7 +1506,6 @@ else:
                             )
                         )
                     else:
-                        # Columnas intermedias conservan su etiqueta sobre el nodo
                         node_labels_plot.append(etiq_n)
 
                 fig_sankey = go.Figure(
@@ -1444,7 +1549,6 @@ else:
                     height=540,
                 )
 
-                # Sin on_select="rerun" para que arrastrar y soltar nodos NO recargue ni reinicie su posición
                 st.plotly_chart(
                     fig_sankey,
                     use_container_width=True,
@@ -1839,6 +1943,9 @@ if btn_ia_completo:
             prompt_agente = f"Genera un reporte de {metricas_agente.lower()} para todos los cultivos"
             if variedades_globales:
                 prompt_agente += f" con variedades {', '.join(variedades_globales)}"
+
+        if grupo_cultivos_sel != "Todos":
+            prompt_agente += f" (clasificación de cultivos: {grupo_cultivos_sel})"
 
         prompt_agente += f" en cobertura {cobertura}."
         if municipio_input:
