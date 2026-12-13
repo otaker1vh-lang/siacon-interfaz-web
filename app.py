@@ -2209,15 +2209,19 @@ else:
         st.plotly_chart(fig_precio, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_linea_precios")
 
         # ---------------------------------------------------------------------
-        # B) SANKEY MULTI-FECHA UNIFICADO (FECHAS -> ENTIDAD / CENTRAL / CULTIVO)
+        # B) SANKEY MULTI-FECHA UNIFICADO (FECHAS -> ENTIDAD / CENTRAL / CULTIVO [+ PRECIO])
         # ---------------------------------------------------------------------
         st.markdown("### 🔀 Sankey de Precios SNIIM por Fecha(s)")
 
         FLUJOS_SNIIM = {
+            # Todas las combinaciones de 3 variables (6 permutaciones completas)
             "Fechas → Entidad → Central de abasto → Cultivo": ["entidad", "central_abasto", "producto"],
             "Fechas → Entidad → Cultivo → Central de abasto": ["entidad", "producto", "central_abasto"],
             "Fechas → Cultivo → Entidad → Central de abasto": ["producto", "entidad", "central_abasto"],
+            "Fechas → Cultivo → Central de abasto → Entidad": ["producto", "central_abasto", "entidad"],
             "Fechas → Central de abasto → Entidad → Cultivo": ["central_abasto", "entidad", "producto"],
+            "Fechas → Central de abasto → Cultivo → Entidad": ["central_abasto", "producto", "entidad"],
+            # Todas las combinaciones de 2 variables (6 permutaciones completas)
             "Fechas → Entidad → Central de abasto": ["entidad", "central_abasto"],
             "Fechas → Central de abasto → Entidad": ["central_abasto", "entidad"],
             "Fechas → Cultivo → Central de abasto": ["producto", "central_abasto"],
@@ -2227,7 +2231,7 @@ else:
         }
 
         fechas_disp_sn = sorted(df_sn["fecha"].dt.strftime("%Y-%m-%d").unique().tolist(), reverse=True)
-        sn_c1, sn_c2, sn_c3 = st.columns([2, 2, 1])
+        sn_c1, sn_c2, sn_c3, sn_c4 = st.columns([1.8, 2.2, 0.9, 1.1])
         with sn_c1:
             fechas_sel_sn = st.multiselect(
                 "📅 Selecciona una o varias fechas",
@@ -2242,13 +2246,20 @@ else:
                 key="sniim_orden_sankey",
             )
         with sn_c3:
-            top_n_sn_sk = st.slider("🏆 Top nodos por nivel", 3, 25, 10, 1, key="sniim_top_n_sk")
+            top_n_sn_sk = st.slider("🏆 Top nodos", 3, 25, 10, 1, key="sniim_top_n_sk")
+        with sn_c4:
+            st.write("")
+            incluir_precio_final = st.checkbox(
+                "💲 Incluir Precio al final",
+                value=True,
+                key="sniim_incluir_precio_final",
+            )
 
         if fechas_sel_sn:
             df_sk_sn = df_sn[df_sn["fecha"].dt.strftime("%Y-%m-%d").isin(fechas_sel_sn)].copy()
             df_sk_sn["fecha_str"] = df_sk_sn["fecha"].dt.strftime("%Y-%m-%d")
 
-            dims_sn = FLUJOS_SNIIM[orden_sniim_sk]
+            dims_sn = list(FLUJOS_SNIIM[orden_sniim_sk])
             for d_sn in dims_sn:
                 top_d = (
                     df_sk_sn.groupby(d_sn, as_index=False)["precio_promedio"]
@@ -2259,8 +2270,31 @@ else:
                 df_sk_sn = df_sk_sn[df_sk_sn[d_sn].isin(set(top_d[d_sn].tolist()))].copy()
 
             if not df_sk_sn.empty:
-                pref_map_sn = {"fecha_str": "F", "entidad": "E", "central_abasto": "M", "producto": "C"}
                 niveles_sn = ["fecha_str"] + dims_sn
+                if incluir_precio_final:
+                    # Agrega el precio promedio formateado como nodo final del flujo
+                    ultimo_nivel = dims_sn[-1]
+                    df_sk_sn["precio_nodo"] = (
+                        df_sk_sn.groupby(ultimo_nivel)["precio_promedio"]
+                        .transform("mean")
+                        .map(lambda v: f"${v:,.2f}")
+                    )
+                    niveles_sn.append("precio_nodo")
+
+                pref_map_sn = {
+                    "fecha_str": "F",
+                    "entidad": "E",
+                    "central_abasto": "M",
+                    "producto": "C",
+                    "precio_nodo": "P",
+                }
+                nombres_nivel_sn = {
+                    "F": "Fecha",
+                    "E": "Entidad",
+                    "M": "Central de abasto",
+                    "C": "Cultivo",
+                    "P": "Precio prom.",
+                }
                 for c_n in niveles_sn:
                     df_sk_sn[f"n_{c_n}"] = f"{pref_map_sn[c_n]}|" + df_sk_sn[c_n].astype(str)
 
@@ -2275,52 +2309,147 @@ else:
                 )
                 links_sn = links_sn[links_sn["val"] > 0]
 
-                nodos_sn = list(dict.fromkeys(links_sn["src"].tolist() + links_sn["tgt"].tolist()))
-                idx_sn = {n: i for i, n in enumerate(nodos_sn)}
-                pal_sn = {
-                    "F": ["#f59e0b", "#fb923c", "#eab308", "#fbbf24"],
-                    "E": PALETAS_SANKEY["E"],
-                    "M": PALETAS_SANKEY["M"],
-                    "C": PALETAS_SANKEY["C"],
-                }
-                cnt_sn = {"F": 0, "E": 0, "M": 0, "C": 0}
-                lbl_sn, col_sn, cmap_sn = [], [], {}
-                for n in nodos_sn:
-                    p_n, e_n = n.split("|", 1)
-                    hx = pal_sn[p_n][cnt_sn[p_n] % len(pal_sn[p_n])]
-                    cnt_sn[p_n] += 1
-                    lbl_sn.append(e_n)
-                    col_sn.append(hx)
-                    cmap_sn[n] = hx
+                if not links_sn.empty:
+                    nodos_sn = list(dict.fromkeys(links_sn["src"].tolist() + links_sn["tgt"].tolist()))
+                    idx_sn = {n: i for i, n in enumerate(nodos_sn)}
+                    pal_sn = {
+                        "F": ["#f59e0b", "#fb923c", "#eab308", "#fbbf24"],
+                        "E": PALETAS_SANKEY["E"],
+                        "M": PALETAS_SANKEY["M"],
+                        "C": PALETAS_SANKEY["C"],
+                        "P": ["#4ade80", "#22c55e", "#10b981", "#34d399", "#86efac"],
+                    }
+                    cnt_sn = {"F": 0, "E": 0, "M": 0, "C": 0, "P": 0}
+                    lbl_sn_full, col_sn, cmap_sn = [], [], {}
+                    for n in nodos_sn:
+                        p_n, e_n = n.split("|", 1)
+                        hx = pal_sn[p_n][cnt_sn[p_n] % len(pal_sn[p_n])]
+                        cnt_sn[p_n] += 1
+                        lbl_sn_full.append(e_n)
+                        col_sn.append(hx)
+                        cmap_sn[n] = hx
 
-                fig_sn_sk = go.Figure(
-                    data=[
-                        go.Sankey(
-                            arrangement="freeform",
-                            node=dict(
-                                pad=16,
-                                thickness=18,
-                                line=dict(color="#0b1325", width=0.8),
-                                label=lbl_sn,
-                                color=col_sn,
-                                hovertemplate="%{label}<br>Precio prom.: $%{value:,.2f}<extra></extra>",
-                            ),
-                            link=dict(
-                                source=[idx_sn[s] for s in links_sn["src"]],
-                                target=[idx_sn[t] for t in links_sn["tgt"]],
-                                value=links_sn["val"].tolist(),
-                                color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.42) for s in links_sn["src"]],
-                                hovertemplate="%{source.label} → %{target.label}<br>Precio prom.: $%{value:,.2f}<extra></extra>",
-                            ),
+                    # Posiciones iniciales ordenadas por nivel y etiquetas por fuera del gráfico
+                    prefijos_ord_sn = [pref_map_sn[c_n] for c_n in niveles_sn]
+                    n_cols_sn = len(prefijos_ord_sn)
+
+                    tot_src_sn = links_sn.groupby("src")["val"].sum().to_dict()
+                    tot_tgt_sn = links_sn.groupby("tgt")["val"].sum().to_dict()
+                    val_nodo_sn = {n: max(tot_src_sn.get(n, 0.0), tot_tgt_sn.get(n, 0.0)) for n in nodos_sn}
+
+                    nodos_por_col_sn = {p: [] for p in prefijos_ord_sn}
+                    for n in nodos_sn:
+                        p_n = n.split("|", 1)[0]
+                        if p_n in nodos_por_col_sn:
+                            nodos_por_col_sn[p_n].append(n)
+                    for p_n in nodos_por_col_sn:
+                        nodos_por_col_sn[p_n].sort(key=lambda x: val_nodo_sn.get(x, 0.0), reverse=True)
+
+                    x_dom_0, x_dom_1 = 0.18, 0.82
+                    y_dom_0, y_dom_1 = 0.04, 0.90
+
+                    node_x_sn, node_y_sn, node_labels_sn_plot, anotaciones_sn = [], [], [], []
+
+                    # Encabezados de cada nivel por fuera (parte superior)
+                    for col_i, pref_col in enumerate(prefijos_ord_sn):
+                        x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sn - 1 else col_i / (n_cols_sn - 1))
+                        x_paper_col = x_dom_0 + x_col_rel * (x_dom_1 - x_dom_0)
+                        anotaciones_sn.append(
+                            dict(
+                                x=x_paper_col,
+                                y=0.96,
+                                xref="paper",
+                                yref="paper",
+                                text=f"<b>{nombres_nivel_sn.get(pref_col, '')}</b>",
+                                showarrow=False,
+                                xanchor="center",
+                                font=dict(color="#d4af37", size=12),
+                            )
                         )
-                    ]
-                )
-                fig_sn_sk.update_layout(
-                    title=dict(text=f"Sankey SNIIM — {orden_sniim_sk}", font=dict(color="#ffffff", size=15)),
-                    font=dict(color="#ffffff", size=11),
-                    paper_bgcolor="#0b1325",
-                    plot_bgcolor="#0b1325",
-                    margin=dict(l=15, r=15, t=45, b=15),
-                    height=500,
-                )
-                st.plotly_chart(fig_sn_sk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_sankey_multifecha")
+
+                    for n in nodos_sn:
+                        pref_n, etiq_n = n.split("|", 1)
+                        col_i = prefijos_ord_sn.index(pref_n)
+                        lista_col = nodos_por_col_sn[pref_n]
+                        pos_i = lista_col.index(n)
+                        n_en_col = len(lista_col)
+
+                        x_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sn - 1 else col_i / (n_cols_sn - 1))
+                        y_rel = 0.5 if n_en_col == 1 else (0.04 + 0.92 * (pos_i / (n_en_col - 1)))
+
+                        node_x_sn.append(x_rel)
+                        node_y_sn.append(y_rel)
+                        y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
+
+                        # Primera y última columna: nombres por fuera del gráfico
+                        if col_i == 0:
+                            node_labels_sn_plot.append("")
+                            anotaciones_sn.append(
+                                dict(
+                                    x=x_dom_0 - 0.015,
+                                    y=y_paper,
+                                    xref="paper",
+                                    yref="paper",
+                                    text=etiq_n,
+                                    showarrow=False,
+                                    xanchor="right",
+                                    yanchor="middle",
+                                    font=dict(color="#ffffff", size=11),
+                                )
+                            )
+                        elif col_i == n_cols_sn - 1:
+                            node_labels_sn_plot.append("")
+                            anotaciones_sn.append(
+                                dict(
+                                    x=x_dom_1 + 0.015,
+                                    y=y_paper,
+                                    xref="paper",
+                                    yref="paper",
+                                    text=etiq_n,
+                                    showarrow=False,
+                                    xanchor="left",
+                                    yanchor="middle",
+                                    font=dict(color="#ffffff", size=11),
+                                )
+                            )
+                        else:
+                            node_labels_sn_plot.append(etiq_n)
+
+                    titulo_sn = f"Sankey SNIIM — {orden_sniim_sk}" + (" → Precio" if incluir_precio_final else "")
+                    fig_sn_sk = go.Figure(
+                        data=[
+                            go.Sankey(
+                                arrangement="freeform",
+                                domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
+                                node=dict(
+                                    pad=16,
+                                    thickness=18,
+                                    line=dict(color="#0b1325", width=0.8),
+                                    label=node_labels_sn_plot,
+                                    x=node_x_sn,
+                                    y=node_y_sn,
+                                    color=col_sn,
+                                    customdata=lbl_sn_full,
+                                    hovertemplate="%{customdata}<br>Precio prom.: $%{value:,.2f}<extra></extra>",
+                                ),
+                                link=dict(
+                                    source=[idx_sn[s] for s in links_sn["src"]],
+                                    target=[idx_sn[t] for t in links_sn["tgt"]],
+                                    value=links_sn["val"].tolist(),
+                                    color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.42) for s in links_sn["src"]],
+                                    hovertemplate="%{source.customdata} → %{target.customdata}<br>Precio prom.: $%{value:,.2f}<extra></extra>",
+                                ),
+                            )
+                        ]
+                    )
+                    fig_sn_sk.update_layout(
+                        title=dict(text=titulo_sn, font=dict(color="#ffffff", size=15)),
+                        font=dict(color="#ffffff", size=11),
+                        paper_bgcolor="#0b1325",
+                        plot_bgcolor="#0b1325",
+                        annotations=anotaciones_sn,
+                        uirevision=f"sniim_sk_{orden_sniim_sk}_{incluir_precio_final}_{'_'.join(fechas_sel_sn)}",
+                        margin=dict(l=20, r=20, t=55, b=20),
+                        height=540,
+                    )
+                    st.plotly_chart(fig_sn_sk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_sankey_multifecha")
