@@ -89,6 +89,22 @@ st.markdown("""
     
     .analisis-box { background-color: #1e293b; padding: 20px; border-radius: 8px; border-left: 5px solid #2E7D32; margin-top: 10px; font-size: 15px;}
 
+    /* Alerta crítica con tonos suaves y alta legibilidad */
+    .alerta-critica-box {
+        background-color: #2a1b24;
+        border: 1px solid #4c2332;
+        border-left: 5px solid #fb7185;
+        color: #ffe4e6 !important;
+        padding: 14px 18px;
+        border-radius: 8px;
+        margin-bottom: 14px;
+        font-size: 14px;
+        line-height: 1.5;
+    }
+    .alerta-critica-box strong {
+        color: #ffffff !important;
+    }
+
 /* === OPTIMIZACIÓN RESPONSIVA PARA CELULAR === */
     @media (max-width: 768px) {
         .block-container {
@@ -2259,14 +2275,26 @@ else:
 
             # Semáforo de Alerta Preventiva
             if precio_actual <= piso_critico:
-                st.error(
-                    f"🔴 **ALERTA CRÍTICA (PRECIO BAJO):** El precio actual (**${precio_actual:,.2f}**) "
-                    f"perforó el piso crítico (**${piso_critico:,.2f}**, -{umbral_caida_pct:.0f}% vs media)."
+                st.markdown(
+                    f"""
+                    <div class="alerta-critica-box">
+                        🟠 <strong>ALERTA CRÍTICA (PRECIO BAJO):</strong> El precio actual
+                        (<strong>${precio_actual:,.2f}</strong>) perforó el piso crítico
+                        (<strong>${piso_critico:,.2f}</strong>, -{umbral_caida_pct:.0f}% vs media).
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
                 )
             elif precio_actual >= techo_critico:
-                st.error(
-                    f"🔴 **ALERTA CRÍTICA (PRECIO ALTO):** El precio actual (**${precio_actual:,.2f}**) "
-                    f"superó el techo crítico (**${techo_critico:,.2f}**, +{umbral_alza_pct:.0f}% vs media)."
+                st.markdown(
+                    f"""
+                    <div class="alerta-critica-box">
+                        🟠 <strong>ALERTA CRÍTICA (PRECIO ALTO):</strong> El precio actual
+                        (<strong>${precio_actual:,.2f}</strong>) superó el techo crítico
+                        (<strong>${techo_critico:,.2f}</strong>, +{umbral_alza_pct:.0f}% vs media).
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
                 )
             elif pendiente < 0 and precio_pron_final <= piso_critico:
                 dias_est = max(1, int(round((piso_critico - precio_actual) / pendiente)))
