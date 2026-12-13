@@ -2030,55 +2030,47 @@ if st.session_state.get("ia_reporte_cache"):
             st.info(texto_respuesta)
 
 # =============================================================================
-# 6. SECCIÓN 3: PRECIOS SNIIM, PRONÓSTICO, ALERTAS PREVENTIVAS Y SANKEY MULTI-FECHA
+# 6. SECCIÓN 3: PRECIOS SNIIM, PRONÓSTICO, ALERTAS PREVENTIVAS Y ANÁLISIS MULTI-FECHA
 # =============================================================================
 st.markdown("---")
-st.markdown("<h4 style='color: #d4af37 !important;'>3. Precios SNIIM, Pronóstico, Alertas Preventivas y Sankey Multi-Fecha</h4>", unsafe_allow_html=True)
+st.markdown("<h4 style='color: #d4af37 !important;'>3. Precios SNIIM: Pronóstico, Alertas Preventivas y Análisis Multi-Fecha</h4>", unsafe_allow_html=True)
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def cargar_datos_sniim():
-    df_s = pd.DataFrame()
-    # 1. Intentar leer desde Supabase (con columna origen si existe)
     try:
         df_s = conn.query("""
-            SELECT fecha, producto, calidad, unidad, entidad, central_abasto, origen, precio_promedio
+            SELECT fecha, producto, calidad, unidad, entidad, central_abasto, precio_promedio
             FROM sniim_precios
             ORDER BY fecha
         """)
+        if not df_s.empty:
+            df_s["fecha"] = pd.to_datetime(df_s["fecha"], errors="coerce")
+            df_s["precio_promedio"] = pd.to_numeric(df_s["precio_promedio"], errors="coerce")
+            return df_s.dropna(subset=["fecha", "precio_promedio"])
     except Exception:
-        try:
-            df_s = conn.query("""
-                SELECT fecha, producto, calidad, unidad, entidad, central_abasto, precio_promedio
-                FROM sniim_precios
-                ORDER BY fecha
-            """)
-        except Exception:
-            df_s = pd.DataFrame()
+        pass
 
-    # 2. Respaldo local si aún no hay datos en Supabase
-    if df_s.empty:
-        try:
-            df_s = pd.read_csv("sniim_estandarizado.csv")
-        except Exception:
-            return pd.DataFrame()
+    try:
+        df_local = pd.read_csv("sniim_estandarizado.csv")
+        df_local["fecha"] = pd.to_datetime(df_local["fecha"], errors="coerce")
+        df_local["precio_promedio"] = pd.to_numeric(df_local["precio_promedio"], errors="coerce")
+        return df_local.dropna(subset=["fecha", "precio_promedio"])
+    except Exception:
+        return pd.DataFrame()
 
-    if not df_s.empty:
-        df_s["fecha"] = pd.to_datetime(df_s["fecha"], errors="coerce")
-        df_s["precio_promedio"] = pd.to_numeric(df_s["precio_promedio"], errors="coerce")
-        if "origen" not in df_s.columns:
-            df_s["origen"] = df_s["entidad"].astype(str)
-        else:
-            df_s["origen"] = df_s["origen"].fillna(df_s["entidad"]).astype(str).str.strip()
-        return df_s.dropna(subset=["fecha", "precio_promedio"])
-    return pd.DataFrame()
+def _df_a_excel_bytes(df_export: pd.DataFrame, nombre_hoja: str = "Datos_SNIIM") -> bytes:
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        df_export.to_excel(writer, index=False, sheet_name=nombre_hoja[:31])
+    return buf.getvalue()
 
 df_sniim = cargar_datos_sniim()
 
 if df_sniim.empty:
-    st.info("ℹ️ Aún no hay datos en la tabla `sniim_precios` de Supabase ni en `sniim_estandarizado.csv`.")
+    st.info("ℹ️ Aún no hay datos en la tabla `sniim_precios` de Supabase ni en `sniim_estandarizado.csv`. Ejecuta `estandarizar_sniim.py` y sube el archivo a Supabase.")
 else:
-    # --- Filtros compactos en una sola fila ---
-    p_c1, p_c2, p_c3, p_c4 = st.columns([1.8, 1.4, 1.0, 1.0])
+    # Filtros globales de la Sección 3 (limpios y en una sola fila)
+    p_c1, p_c2, p_c3, p_c4 = st.columns([1.4, 1.2, 1.0, 1.0])
     with p_c1:
         prods_sniim = sorted(df_sniim["producto"].dropna().unique().tolist())
         prod_sel_sniim = st.multiselect(
@@ -2089,11 +2081,25 @@ else:
         )
     with p_c2:
         ents_sniim = ["Todas"] + sorted(df_sniim["entidad"].dropna().unique().tolist())
-        ent_sel_sniim = st.selectbox("📍 Entidad (Destino)", ents_sniim, key="sniim_ent_sel")
+        ent_sel_sniim = st.selectbox("📍 Entidad (Filtro general)", ents_sniim, key="sniim_ent_sel")
     with p_c3:
-        umbral_caida_pct = st.number_input("🔻 Alerta caída (%)", 5.0, 60.0, 15.0, 1.0, key="sniim_umbral_caida")
+        umbral_caida_pct = st.number_input(
+            "🔻 Alerta caída (% vs media)",
+            min_value=5.0,
+            max_value=60.0,
+            value=15.0,
+            step=1.0,
+            key="sniim_umbral_caida",
+        )
     with p_c4:
-        umbral_alza_pct = st.number_input("🔺 Alerta alza (%)", 5.0, 100.0, 25.0, 1.0, key="sniim_umbral_alza")
+        umbral_alza_pct = st.number_input(
+            "🔺 Alerta alza (% vs media)",
+            min_value=5.0,
+            max_value=100.0,
+            value=25.0,
+            step=1.0,
+            key="sniim_umbral_alza",
+        )
 
     df_sn = df_sniim.copy()
     if prod_sel_sniim:
@@ -2104,123 +2110,150 @@ else:
     if df_sn.empty:
         st.warning("Sin registros SNIIM para los filtros seleccionados.")
     else:
-        # --- Cálculos base de serie diaria y pronóstico ---
-        serie_diaria = (
-            df_sn.groupby("fecha", as_index=False)["precio_promedio"]
-            .mean()
-            .sort_values("fecha")
-            .reset_index(drop=True)
-        )
-        serie_diaria["media_movil_8"] = serie_diaria["precio_promedio"].rolling(window=8, min_periods=1).mean()
-        media_hist = float(serie_diaria["precio_promedio"].mean())
-        piso_critico = media_hist * (1.0 - umbral_caida_pct / 100.0)
-        techo_critico = media_hist * (1.0 + umbral_alza_pct / 100.0)
-
-        dias_pronostico = st.slider(
-            "🔮 Horizonte de pronóstico futuro (días)",
-            min_value=3,
-            max_value=30,
-            value=14,
-            step=1,
-            key="sniim_dias_pronostico",
-        )
-
-        ventana_t = serie_diaria.tail(min(21, len(serie_diaria))).copy()
-        x_t = np.arange(len(ventana_t), dtype=float)
-        y_t = ventana_t["precio_promedio"].astype(float).values
-        precio_actual = float(y_t[-1])
-
-        if len(x_t) >= 2:
-            pendiente, intercepto = np.polyfit(x_t, y_t, 1)
-            y_fit = pendiente * x_t + intercepto
-            residuos = y_t - y_fit
-            std_err = float(np.std(residuos)) if len(residuos) > 2 else 0.0
-        else:
-            pendiente, intercepto, y_fit, std_err = 0.0, precio_actual, y_t, 0.0
-
-        ultima_fecha = serie_diaria["fecha"].max()
-        fechas_futuras = pd.date_range(start=ultima_fecha + pd.Timedelta(days=1), periods=dias_pronostico, freq="D")
-        x_fut = np.arange(len(x_t), len(x_t) + dias_pronostico, dtype=float)
-        y_fut = np.maximum(0.0, pendiente * x_fut + intercepto)
-        banda_sup = y_fut + 1.28 * std_err
-        banda_inf = np.maximum(0.0, y_fut - 1.28 * std_err)
-
-        df_pronostico = pd.DataFrame({
-            "Fecha": fechas_futuras.strftime("%Y-%m-%d"),
-            "Precio Pronosticado ($)": np.round(y_fut, 2),
-            "Límite Inferior ($)": np.round(banda_inf, 2),
-            "Límite Superior ($)": np.round(banda_sup, 2),
-        })
-        precio_proy_final = float(y_fut[-1])
-        delta_proy_pct = ((precio_proy_final - precio_actual) / precio_actual * 100.0) if precio_actual > 0 else 0.0
-
-        # --- Tarjetas KPI limpias ---
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric("💰 Precio Actual", f"${precio_actual:,.2f}", f"{((precio_actual - media_hist) / media_hist * 100):+.1f}% vs media")
-        k2.metric("📊 Media Histórica", f"${media_hist:,.2f}", f"Piso: ${piso_critico:,.2f}")
-        k3.metric(f"🔮 Pronóstico ({dias_pronostico} días)", f"${precio_proy_final:,.2f}", f"{delta_proy_pct:+.1f}% ({pendiente:+.2f}/día)")
-        if precio_actual <= piso_critico:
-            k4.metric("🚦 Semáforo", "🔴 CRÍTICO BAJO", "Perforó piso")
-        elif precio_actual >= techo_critico:
-            k4.metric("🚦 Semáforo", "🔴 CRÍTICO ALTO", "Superó techo")
-        elif (pendiente < 0 and precio_proy_final <= piso_critico) or (pendiente > 0 and precio_proy_final >= techo_critico):
-            k4.metric("🚦 Semáforo", "🟡 PREVENTIVO", "Rumbo a umbral")
-        else:
-            k4.metric("🚦 Semáforo", "🟢 ESTABLE", "Dentro de rango")
-
-        # --- Pestañas para mantener la interfaz limpia y fácil de entender ---
-        tab_evol, tab_sankey, tab_datos = st.tabs([
+        tab_pron, tab_multi, tab_desc = st.tabs([
             "📈 Tendencia, Pronóstico y Alertas",
-            "🔀 Sankey Multi-Fecha por Origen",
-            "📥 Datos y Descarga",
+            "🔀 Análisis Multi-Fecha (Sankey / Gráficas / Cuadro)",
+            "📥 Descarga de Datos",
         ])
 
         # =====================================================================
-        # TAB 1: TENDENCIA, PRONÓSTICO FUTURO Y ALERTAS PREVENTIVAS
+        # PESTAÑA 1: LÍNEA MEDIA, PRONÓSTICO FUTURO Y ALERTA PREVENTIVA
         # =====================================================================
-        with tab_evol:
-            if precio_actual <= piso_critico:
-                st.error(f"🔴 **ALERTA CRÍTICA (PRECIO BAJO):** Precio actual **${precio_actual:,.2f}** por debajo del piso crítico (**${piso_critico:,.2f}**).")
-            elif precio_actual >= techo_critico:
-                st.error(f"🔴 **ALERTA CRÍTICA (PRECIO ALTO):** Precio actual **${precio_actual:,.2f}** por encima del techo crítico (**${techo_critico:,.2f}**).")
-            elif pendiente < 0 and precio_proy_final <= piso_critico:
-                dias_est = max(1, int(round((piso_critico - precio_actual) / pendiente)))
-                st.warning(f"🟡 **ALERTA PREVENTIVA (BAJA):** De continuar la tendencia (**{pendiente:+.2f}/día**), llegará al piso crítico (**${piso_critico:,.2f}**) en ~**{dias_est} día(s)**.")
-            elif pendiente > 0 and precio_proy_final >= techo_critico:
-                dias_est = max(1, int(round((techo_critico - precio_actual) / pendiente)))
-                st.warning(f"🟡 **ALERTA PREVENTIVA (ALZA):** De continuar la tendencia (**{pendiente:+.2f}/día**), llegará al techo crítico (**${techo_critico:,.2f}**) en ~**{dias_est} día(s)**.")
+        with tab_pron:
+            pr_c1, pr_c2 = st.columns([1, 1])
+            with pr_c1:
+                dias_pronostico = st.slider(
+                    "🔮 Horizonte de pronóstico (días futuros)",
+                    min_value=3,
+                    max_value=30,
+                    value=10,
+                    step=1,
+                    key="sniim_dias_pronostico",
+                )
+            with pr_c2:
+                ventana_tend = st.slider(
+                    "📐 Ventana base de tendencia (últimas observaciones)",
+                    min_value=7,
+                    max_value=45,
+                    value=14,
+                    step=1,
+                    key="sniim_ventana_tend",
+                )
+
+            serie_diaria = (
+                df_sn.groupby("fecha", as_index=False)["precio_promedio"]
+                .mean()
+                .sort_values("fecha")
+                .reset_index(drop=True)
+            )
+            serie_diaria["media_movil_8"] = serie_diaria["precio_promedio"].rolling(window=8, min_periods=1).mean()
+            media_hist = float(serie_diaria["precio_promedio"].mean())
+            piso_critico = media_hist * (1.0 - umbral_caida_pct / 100.0)
+            techo_critico = media_hist * (1.0 + umbral_alza_pct / 100.0)
+
+            ventana_t = serie_diaria.tail(min(ventana_tend, len(serie_diaria))).copy()
+            x_t = np.arange(len(ventana_t), dtype=float)
+            y_t = ventana_t["precio_promedio"].astype(float).values
+
+            if len(x_t) >= 2:
+                pendiente, intercepto = np.polyfit(x_t, y_t, 1)
+                y_fit = pendiente * x_t + intercepto
+                residuos_std = float(np.std(y_t - y_fit))
+                precio_actual = float(y_t[-1])
+
+                ultima_fecha = serie_diaria["fecha"].max()
+                fechas_fut = pd.date_range(start=ultima_fecha + pd.Timedelta(days=1), periods=dias_pronostico, freq="D")
+                x_fut = np.arange(len(x_t), len(x_t) + dias_pronostico, dtype=float)
+                y_fut = np.maximum(0.0, pendiente * x_fut + intercepto)
+                banda_sup = y_fut + 1.28 * residuos_std
+                banda_inf = np.maximum(0.0, y_fut - 1.28 * residuos_std)
+                precio_pron_final = float(y_fut[-1])
             else:
-                st.success(f"🟢 **COMERCIALIZACIÓN ESTABLE:** Sin riesgo inmediato en el horizonte de {dias_pronostico} días.")
+                pendiente, precio_actual, precio_pron_final = 0.0, float(y_t[-1]), float(y_t[-1])
+                y_fit = y_t
+                fechas_fut = pd.DatetimeIndex([])
+                y_fut, banda_sup, banda_inf = np.array([]), np.array([]), np.array([])
+
+            # Tarjetas KPI rápidas
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Precio actual", f"${precio_actual:,.2f}")
+            k2.metric("Media histórica", f"${media_hist:,.2f}", f"{((precio_actual - media_hist) / media_hist * 100):+.1f}%" if media_hist else None)
+            k3.metric(f"Pronóstico (+{dias_pronostico} días)", f"${precio_pron_final:,.2f}", f"{(precio_pron_final - precio_actual):+.2f}")
+            k4.metric("Tendencia diaria", f"{pendiente:+.2f} $/día")
+
+            # Semáforo de Alerta Preventiva
+            if precio_actual <= piso_critico:
+                st.error(
+                    f"🔴 **ALERTA CRÍTICA (PRECIO BAJO):** El precio actual (**${precio_actual:,.2f}**) "
+                    f"perforó el piso crítico (**${piso_critico:,.2f}**, -{umbral_caida_pct:.0f}% vs media)."
+                )
+            elif precio_actual >= techo_critico:
+                st.error(
+                    f"🔴 **ALERTA CRÍTICA (PRECIO ALTO):** El precio actual (**${precio_actual:,.2f}**) "
+                    f"superó el techo crítico (**${techo_critico:,.2f}**, +{umbral_alza_pct:.0f}% vs media)."
+                )
+            elif pendiente < 0 and precio_pron_final <= piso_critico:
+                dias_est = max(1, int(round((piso_critico - precio_actual) / pendiente)))
+                st.warning(
+                    f"🟡 **ALERTA PREVENTIVA (CAÍDA PROYECTADA):** Precio actual **${precio_actual:,.2f}** "
+                    f"(**{pendiente:+.2f}/día**). De mantenerse, alcanzará el piso crítico "
+                    f"(**${piso_critico:,.2f}**) en ~**{dias_est} día(s)**."
+                )
+            elif pendiente > 0 and precio_pron_final >= techo_critico:
+                dias_est = max(1, int(round((techo_critico - precio_actual) / pendiente)))
+                st.warning(
+                    f"🟡 **ALERTA PREVENTIVA (ALZA PROYECTADA):** Precio actual **${precio_actual:,.2f}** "
+                    f"(**{pendiente:+.2f}/día**). De mantenerse, alcanzará el techo crítico "
+                    f"(**${techo_critico:,.2f}**) en ~**{dias_est} día(s)**."
+                )
+            else:
+                st.success(
+                    f"🟢 **COMERCIALIZACIÓN ESTABLE:** El pronóstico a {dias_pronostico} días (**${precio_pron_final:,.2f}**) "
+                    f"se mantiene dentro del rango normal (${piso_critico:,.2f} – ${techo_critico:,.2f})."
+                )
 
             fig_precio = go.Figure()
-            fig_precio.add_trace(go.Scatter(
-                x=serie_diaria["fecha"], y=serie_diaria["precio_promedio"],
-                name="Precio promedio", mode="lines", line=dict(color="#38bdf8", width=2),
-            ))
-            fig_precio.add_trace(go.Scatter(
-                x=serie_diaria["fecha"], y=serie_diaria["media_movil_8"],
-                name="Media móvil (8 obs.)", mode="lines", line=dict(color="#d4af37", width=2.5),
-            ))
-            # Banda de confianza del pronóstico
-            fig_precio.add_trace(go.Scatter(
-                x=list(fechas_futuras) + list(fechas_futuras[::-1]),
-                y=list(banda_sup) + list(banda_inf[::-1]),
-                fill="toself",
-                fillcolor="rgba(168, 85, 247, 0.18)",
-                line=dict(color="rgba(255,255,255,0)"),
-                hoverinfo="skip",
-                name="Banda de pronóstico (80%)",
-            ))
-            # Línea de pronóstico futuro
-            fig_precio.add_trace(go.Scatter(
-                x=[ultima_fecha] + list(fechas_futuras),
-                y=[precio_actual] + list(y_fut),
-                name=f"Pronóstico ({dias_pronostico} días)",
-                mode="lines+markers",
-                line=dict(color="#a855f7", width=2.8, dash="dash"),
-                marker=dict(size=5, color="#c084fc"),
-                hovertemplate="Fecha %{x|%Y-%m-%d}<br>Pronóstico: $%{y:,.2f}<extra></extra>",
-            ))
+            fig_precio.add_trace(
+                go.Scatter(
+                    x=serie_diaria["fecha"],
+                    y=serie_diaria["precio_promedio"],
+                    name="Precio promedio histórico",
+                    mode="lines",
+                    line=dict(color="#38bdf8", width=2),
+                )
+            )
+            fig_precio.add_trace(
+                go.Scatter(
+                    x=serie_diaria["fecha"],
+                    y=serie_diaria["media_movil_8"],
+                    name="Promedio móvil (8 obs.)",
+                    mode="lines",
+                    line=dict(color="#d4af37", width=2.5),
+                )
+            )
+            if len(fechas_fut) > 0:
+                fig_precio.add_trace(
+                    go.Scatter(
+                        x=list(fechas_fut) + list(fechas_fut[::-1]),
+                        y=list(banda_sup) + list(banda_inf[::-1]),
+                        fill="toself",
+                        fillcolor="rgba(249, 115, 22, 0.18)",
+                        line=dict(color="rgba(255,255,255,0)"),
+                        name="Rango estimado (80%)",
+                        hoverinfo="skip",
+                    )
+                )
+                fig_precio.add_trace(
+                    go.Scatter(
+                        x=[serie_diaria["fecha"].iloc[-1]] + list(fechas_fut),
+                        y=[precio_actual] + list(y_fut),
+                        name=f"Pronóstico ({dias_pronostico} días)",
+                        mode="lines+markers",
+                        line=dict(color="#f97316", width=2.8, dash="dash"),
+                        marker=dict(size=6, color="#f97316"),
+                    )
+                )
+
             fig_precio.add_hline(y=media_hist, line_dash="dot", line_color="#22c55e", annotation_text=f"Media: ${media_hist:,.2f}", annotation_font_color="#22c55e")
             fig_precio.add_hline(y=piso_critico, line_dash="dash", line_color="#ef4444", annotation_text=f"Piso crítico: ${piso_critico:,.2f}", annotation_font_color="#ef4444")
             fig_precio.add_hline(y=techo_critico, line_dash="dash", line_color="#f59e0b", annotation_text=f"Techo crítico: ${techo_critico:,.2f}", annotation_font_color="#f59e0b")
@@ -2239,282 +2272,411 @@ else:
             )
             st.plotly_chart(fig_precio, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_linea_precios")
 
-        # =====================================================================
-        # TAB 2: SANKEY MULTI-FECHA CON PRECIO INDIVIDUAL POR ORIGEN DEL PRODUCTO
-        # =====================================================================
-        with tab_sankey:
-            FLUJOS_SNIIM = {
-                # Flujos con Origen (precio individual por origen)
-                "Fechas → Origen → Central de abasto → Cultivo": ["origen", "central_abasto", "producto"],
-                "Fechas → Cultivo → Origen → Central de abasto": ["producto", "origen", "central_abasto"],
-                "Fechas → Origen → Entidad → Central de abasto": ["origen", "entidad", "central_abasto"],
-                "Fechas → Origen → Cultivo": ["origen", "producto"],
-                "Fechas → Origen → Central de abasto": ["origen", "central_abasto"],
-                # Combinaciones de Entidad, Central y Cultivo
-                "Fechas → Entidad → Central de abasto → Cultivo": ["entidad", "central_abasto", "producto"],
-                "Fechas → Entidad → Cultivo → Central de abasto": ["entidad", "producto", "central_abasto"],
-                "Fechas → Cultivo → Entidad → Central de abasto": ["producto", "entidad", "central_abasto"],
-                "Fechas → Cultivo → Central de abasto → Entidad": ["producto", "central_abasto", "entidad"],
-                "Fechas → Central de abasto → Entidad → Cultivo": ["central_abasto", "entidad", "producto"],
-                "Fechas → Central de abasto → Cultivo → Entidad": ["central_abasto", "producto", "entidad"],
-                "Fechas → Entidad → Central de abasto": ["entidad", "central_abasto"],
-                "Fechas → Central de abasto → Entidad": ["central_abasto", "entidad"],
-                "Fechas → Cultivo → Central de abasto": ["producto", "central_abasto"],
-                "Fechas → Central de abasto → Cultivo": ["central_abasto", "producto"],
-                "Fechas → Cultivo → Entidad": ["producto", "entidad"],
-                "Fechas → Entidad → Cultivo": ["entidad", "producto"],
-            }
+            df_pron_export = pd.DataFrame({
+                "fecha": fechas_fut.strftime("%Y-%m-%d") if len(fechas_fut) > 0 else [],
+                "precio_pronosticado": np.round(y_fut, 2) if len(y_fut) > 0 else [],
+                "limite_inferior": np.round(banda_inf, 2) if len(banda_inf) > 0 else [],
+                "limite_superior": np.round(banda_sup, 2) if len(banda_sup) > 0 else [],
+            })
 
+        # =====================================================================
+        # PESTAÑA 2: ANÁLISIS MULTI-FECHA (SANKEY / BARRAS / BOXPLOT / CUADRO)
+        # =====================================================================
+        with tab_multi:
             fechas_disp_sn = sorted(df_sn["fecha"].dt.strftime("%Y-%m-%d").unique().tolist(), reverse=True)
-            sn_c1, sn_c2, sn_c3, sn_c4 = st.columns([1.8, 2.2, 0.9, 1.1])
-            with sn_c1:
+
+            m_c1, m_c2, m_c3 = st.columns([1.6, 1.6, 1.2])
+            with m_c1:
                 fechas_sel_sn = st.multiselect(
                     "📅 Selecciona una o varias fechas",
                     options=fechas_disp_sn,
                     default=fechas_disp_sn[:2] if len(fechas_disp_sn) >= 2 else fechas_disp_sn[:1],
                     key="sniim_fechas_sankey",
                 )
-            with sn_c2:
-                orden_sniim_sk = st.selectbox(
-                    "🔄 Orden del flujo",
-                    options=list(FLUJOS_SNIIM.keys()),
-                    key="sniim_orden_sankey",
+            with m_c2:
+                tipo_vista_sn = st.selectbox(
+                    "👁️ Tipo de visualización",
+                    [
+                        "🔀 Diagrama Sankey",
+                        "📊 Barras Comparativas por Central",
+                        "📦 Distribución de Precios (Boxplot)",
+                        "📋 Cuadro / Tabla Detallada",
+                    ],
+                    key="sniim_tipo_vista",
                 )
-            with sn_c3:
-                top_n_sn_sk = st.slider("🏆 Top nodos", 3, 25, 10, 1, key="sniim_top_n_sk")
-            with sn_c4:
-                st.write("")
-                incluir_precio_final = st.checkbox("💲 Precio al final", value=True, key="sniim_incluir_precio_final")
+            with m_c3:
+                top_n_sn_sk = st.slider("🏆 Máx. nodos por nivel", 3, 25, 10, 1, key="sniim_top_n_sk")
 
-            if fechas_sel_sn:
-                df_sk_sn = df_sn[df_sn["fecha"].dt.strftime("%Y-%m-%d").isin(fechas_sel_sn)].copy()
+            df_sk_sn = df_sn[df_sn["fecha"].dt.strftime("%Y-%m-%d").isin(fechas_sel_sn)].copy() if fechas_sel_sn else pd.DataFrame()
+
+            if df_sk_sn.empty:
+                st.info("Selecciona al menos una fecha con datos disponibles.")
+            else:
                 df_sk_sn["fecha_str"] = df_sk_sn["fecha"].dt.strftime("%Y-%m-%d")
 
-                dims_sn = list(FLUJOS_SNIIM[orden_sniim_sk])
-                for d_sn in dims_sn:
-                    top_d = (
-                        df_sk_sn.groupby(d_sn, as_index=False)["precio_promedio"]
-                        .mean()
-                        .sort_values("precio_promedio", ascending=False)
-                        .head(top_n_sn_sk)
-                    )
-                    df_sk_sn = df_sk_sn[df_sk_sn[d_sn].isin(set(top_d[d_sn].tolist()))].copy()
-
-                if not df_sk_sn.empty:
-                    # Enriquecer el nodo de Origen con su precio individual promedio
-                    precio_por_origen = df_sk_sn.groupby("origen")["precio_promedio"].transform("mean")
-                    df_sk_sn["origen_lbl"] = df_sk_sn["origen"].astype(str) + " ($" + precio_por_origen.map(lambda v: f"{v:,.2f}") + ")"
-
-                    niveles_sn = ["fecha_str"] + [("origen_lbl" if d == "origen" else d) for d in dims_sn]
-                    if incluir_precio_final:
-                        ultimo_col = niveles_sn[-1]
-                        df_sk_sn["precio_nodo"] = (
-                            df_sk_sn.groupby(ultimo_col)["precio_promedio"]
-                            .transform("mean")
-                            .map(lambda v: f"${v:,.2f}")
+                # Selección de nodos específicos por variable
+                with st.expander("🎯 Filtrar nodos específicos por variable (Central de abasto, Entidad, Cultivo)", expanded=False):
+                    nf_c1, nf_c2, nf_c3 = st.columns(3)
+                    with nf_c1:
+                        centrales_disp = sorted(df_sk_sn["central_abasto"].dropna().unique().tolist())
+                        sel_centrales_nodos = st.multiselect(
+                            "🏪 Central(es) de abasto",
+                            options=centrales_disp,
+                            default=[],
+                            placeholder="Todas las centrales...",
+                            key="sniim_nodos_central",
                         )
-                        niveles_sn.append("precio_nodo")
+                    with nf_c2:
+                        entidades_disp = sorted(df_sk_sn["entidad"].dropna().unique().tolist())
+                        sel_entidades_nodos = st.multiselect(
+                            "📍 Entidad(es) de origen",
+                            options=entidades_disp,
+                            default=[],
+                            placeholder="Todas las entidades...",
+                            key="sniim_nodos_entidad",
+                        )
+                    with nf_c3:
+                        cultivos_disp = sorted(df_sk_sn["producto"].dropna().unique().tolist())
+                        sel_cultivos_nodos = st.multiselect(
+                            "🥕 Cultivo(s)",
+                            options=cultivos_disp,
+                            default=[],
+                            placeholder="Todos los cultivos...",
+                            key="sniim_nodos_cultivo",
+                        )
 
-                    pref_map_sn = {
-                        "fecha_str": "F",
-                        "origen_lbl": "O",
-                        "entidad": "E",
-                        "central_abasto": "M",
-                        "producto": "C",
-                        "precio_nodo": "P",
-                    }
-                    nombres_nivel_sn = {
-                        "F": "Fecha",
-                        "O": "Origen (Precio ind.)",
-                        "E": "Entidad",
-                        "M": "Central de abasto",
-                        "C": "Cultivo",
-                        "P": "Precio prom.",
-                    }
-                    for c_n in niveles_sn:
-                        df_sk_sn[f"n_{c_n}"] = f"{pref_map_sn[c_n]}|" + df_sk_sn[c_n].astype(str)
+                if sel_centrales_nodos:
+                    df_sk_sn = df_sk_sn[df_sk_sn["central_abasto"].isin(sel_centrales_nodos)].copy()
+                if sel_entidades_nodos:
+                    df_sk_sn = df_sk_sn[df_sk_sn["entidad"].isin(sel_entidades_nodos)].copy()
+                if sel_cultivos_nodos:
+                    df_sk_sn = df_sk_sn[df_sk_sn["producto"].isin(sel_cultivos_nodos)].copy()
 
-                    links_sn = pd.concat(
-                        [
-                            df_sk_sn.groupby([f"n_{niveles_sn[i]}", f"n_{niveles_sn[i + 1]}"], as_index=False)["precio_promedio"]
-                            .mean()
-                            .rename(columns={f"n_{niveles_sn[i]}": "src", f"n_{niveles_sn[i + 1]}": "tgt", "precio_promedio": "val"})
-                            for i in range(len(niveles_sn) - 1)
-                        ],
-                        ignore_index=True,
-                    )
-                    links_sn = links_sn[links_sn["val"] > 0]
+                if df_sk_sn.empty:
+                    st.warning("No hay registros que coincidan con los nodos seleccionados.")
+                else:
+                    # Promedio aparte siempre visible
+                    prom_sel = float(df_sk_sn["precio_promedio"].mean())
+                    min_sel = float(df_sk_sn["precio_promedio"].min())
+                    max_sel = float(df_sk_sn["precio_promedio"].max())
+                    n_precios_dist = int(df_sk_sn["precio_promedio"].round(2).nunique())
 
-                    if not links_sn.empty:
-                        nodos_sn = list(dict.fromkeys(links_sn["src"].tolist() + links_sn["tgt"].tolist()))
-                        idx_sn = {n: i for i, n in enumerate(nodos_sn)}
-                        pal_sn = {
-                            "F": ["#f59e0b", "#fb923c", "#eab308", "#fbbf24"],
-                            "O": ["#ec4899", "#f472b6", "#db2777", "#fb7185", "#be185d"],
-                            "E": PALETAS_SANKEY["E"],
-                            "M": PALETAS_SANKEY["M"],
-                            "C": PALETAS_SANKEY["C"],
-                            "P": ["#4ade80", "#22c55e", "#10b981", "#34d399", "#86efac"],
+                    s1, s2, s3, s4 = st.columns(4)
+                    s1.metric("💲 Promedio general (selección)", f"${prom_sel:,.2f}")
+                    s2.metric("⬇️ Precio mínimo", f"${min_sel:,.2f}")
+                    s3.metric("⬆️ Precio máximo", f"${max_sel:,.2f}")
+                    s4.metric("🏷️ Precios distintos", f"{n_precios_dist}")
+
+                    if tipo_vista_sn == "🔀 Diagrama Sankey":
+                        FLUJOS_SNIIM = {
+                            "Central de abasto → Precios existentes → Entidad (origen) [+ Promedio]": ["central_abasto", "precio_exacto", "entidad"],
+                            "Fechas → Central de abasto → Precios existentes → Entidad": ["fecha_str", "central_abasto", "precio_exacto", "entidad"],
+                            "Fechas → Entidad → Central de abasto → Cultivo": ["fecha_str", "entidad", "central_abasto", "producto"],
+                            "Fechas → Cultivo → Central de abasto → Entidad": ["fecha_str", "producto", "central_abasto", "entidad"],
+                            "Fechas → Entidad → Central de abasto": ["fecha_str", "entidad", "central_abasto"],
+                            "Fechas → Cultivo → Central de abasto": ["fecha_str", "producto", "central_abasto"],
+                            "Fechas → Entidad → Cultivo": ["fecha_str", "entidad", "producto"],
                         }
-                        cnt_sn = {k: 0 for k in pal_sn}
-                        lbl_sn_full, col_sn, cmap_sn = [], [], {}
-                        for n in nodos_sn:
-                            p_n, e_n = n.split("|", 1)
-                            hx = pal_sn[p_n][cnt_sn[p_n] % len(pal_sn[p_n])]
-                            cnt_sn[p_n] += 1
-                            lbl_sn_full.append(e_n)
-                            col_sn.append(hx)
-                            cmap_sn[n] = hx
-
-                        prefijos_ord_sn = [pref_map_sn[c_n] for c_n in niveles_sn]
-                        n_cols_sn = len(prefijos_ord_sn)
-                        tot_src_sn = links_sn.groupby("src")["val"].sum().to_dict()
-                        tot_tgt_sn = links_sn.groupby("tgt")["val"].sum().to_dict()
-                        val_nodo_sn = {n: max(tot_src_sn.get(n, 0.0), tot_tgt_sn.get(n, 0.0)) for n in nodos_sn}
-
-                        nodos_por_col_sn = {p: [] for p in prefijos_ord_sn}
-                        for n in nodos_sn:
-                            p_n = n.split("|", 1)[0]
-                            if p_n in nodos_por_col_sn:
-                                nodos_por_col_sn[p_n].append(n)
-                        for p_n in nodos_por_col_sn:
-                            nodos_por_col_sn[p_n].sort(key=lambda x: val_nodo_sn.get(x, 0.0), reverse=True)
-
-                        x_dom_0, x_dom_1 = 0.18, 0.82
-                        y_dom_0, y_dom_1 = 0.04, 0.90
-                        node_x_sn, node_y_sn, node_labels_sn_plot, anotaciones_sn = [], [], [], []
-
-                        for col_i, pref_col in enumerate(prefijos_ord_sn):
-                            x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sn - 1 else col_i / (n_cols_sn - 1))
-                            x_paper_col = x_dom_0 + x_col_rel * (x_dom_1 - x_dom_0)
-                            anotaciones_sn.append(dict(
-                                x=x_paper_col, y=0.96, xref="paper", yref="paper",
-                                text=f"<b>{nombres_nivel_sn.get(pref_col, '')}</b>",
-                                showarrow=False, xanchor="center", font=dict(color="#d4af37", size=12),
-                            ))
-
-                        for n in nodos_sn:
-                            pref_n, etiq_n = n.split("|", 1)
-                            col_i = prefijos_ord_sn.index(pref_n)
-                            lista_col = nodos_por_col_sn[pref_n]
-                            pos_i = lista_col.index(n)
-                            n_en_col = len(lista_col)
-
-                            x_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sn - 1 else col_i / (n_cols_sn - 1))
-                            y_rel = 0.5 if n_en_col == 1 else (0.04 + 0.92 * (pos_i / (n_en_col - 1)))
-                            node_x_sn.append(x_rel)
-                            node_y_sn.append(y_rel)
-                            y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
-
-                            if col_i == 0:
-                                node_labels_sn_plot.append("")
-                                anotaciones_sn.append(dict(
-                                    x=x_dom_0 - 0.015, y=y_paper, xref="paper", yref="paper",
-                                    text=etiq_n, showarrow=False, xanchor="right", yanchor="middle",
-                                    font=dict(color="#ffffff", size=11),
-                                ))
-                            elif col_i == n_cols_sn - 1:
-                                node_labels_sn_plot.append("")
-                                anotaciones_sn.append(dict(
-                                    x=x_dom_1 + 0.015, y=y_paper, xref="paper", yref="paper",
-                                    text=etiq_n, showarrow=False, xanchor="left", yanchor="middle",
-                                    font=dict(color="#ffffff", size=11),
-                                ))
-                            else:
-                                node_labels_sn_plot.append(etiq_n)
-
-                        titulo_sn = f"Sankey SNIIM — {orden_sniim_sk}" + (" → Precio" if incluir_precio_final else "")
-                        fig_sn_sk = go.Figure(data=[go.Sankey(
-                            arrangement="freeform",
-                            domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
-                            node=dict(
-                                pad=16, thickness=18, line=dict(color="#0b1325", width=0.8),
-                                label=node_labels_sn_plot, x=node_x_sn, y=node_y_sn,
-                                color=col_sn, customdata=lbl_sn_full,
-                                hovertemplate="%{customdata}<br>Precio prom.: $%{value:,.2f}<extra></extra>",
-                            ),
-                            link=dict(
-                                source=[idx_sn[s] for s in links_sn["src"]],
-                                target=[idx_sn[t] for t in links_sn["tgt"]],
-                                value=links_sn["val"].tolist(),
-                                color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.42) for s in links_sn["src"]],
-                                hovertemplate="%{source.customdata} → %{target.customdata}<br>Precio prom.: $%{value:,.2f}<extra></extra>",
-                            ),
-                        )])
-                        fig_sn_sk.update_layout(
-                            title=dict(text=titulo_sn, font=dict(color="#ffffff", size=15)),
-                            font=dict(color="#ffffff", size=11),
-                            paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
-                            annotations=anotaciones_sn,
-                            uirevision=f"sniim_sk_{orden_sniim_sk}_{incluir_precio_final}_{'_'.join(fechas_sel_sn)}",
-                            margin=dict(l=20, r=20, t=55, b=20), height=540,
-                        )
-                        st.plotly_chart(fig_sn_sk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_sankey_multifecha")
-
-                        # Resumen rápido de precio individual por origen
-                        with st.expander("📋 Ver tabla de precio individual por origen", expanded=False):
-                            df_orig_res = (
-                                df_sk_sn.groupby(["origen", "producto"], as_index=False)["precio_promedio"]
-                                .agg(precio_promedio="mean", precio_min="min", precio_max="max", registros="count")
-                                .sort_values("precio_promedio", ascending=False)
+                        sk_o1, sk_o2 = st.columns([2.5, 1.2])
+                        with sk_o1:
+                            orden_sniim_sk = st.selectbox(
+                                "🔄 Orden del flujo Sankey",
+                                options=list(FLUJOS_SNIIM.keys()),
+                                key="sniim_orden_sankey",
                             )
-                            st.dataframe(df_orig_res, use_container_width=True, hide_index=True)
+                        with sk_o2:
+                            st.write("")
+                            mostrar_nodo_prom = st.checkbox(
+                                "➕ Agregar nodo de Promedio al final",
+                                value=True,
+                                key="sniim_mostrar_nodo_prom",
+                            )
+
+                        df_sk_plot = df_sk_sn.copy()
+                        df_sk_plot["precio_exacto"] = df_sk_plot["precio_promedio"].map(lambda v: f"${v:,.2f}")
+                        df_sk_plot["nodo_promedio"] = f"Promedio: ${prom_sel:,.2f}"
+
+                        niveles_sn = list(FLUJOS_SNIIM[orden_sniim_sk])
+                        if mostrar_nodo_prom:
+                            niveles_sn.append("nodo_promedio")
+
+                        for d_lim in niveles_sn:
+                            if d_lim in ("fecha_str", "nodo_promedio"):
+                                continue
+                            if d_lim == "central_abasto" and sel_centrales_nodos:
+                                continue
+                            if d_lim == "entidad" and sel_entidades_nodos:
+                                continue
+                            if d_lim == "producto" and sel_cultivos_nodos:
+                                continue
+                            top_d = (
+                                df_sk_plot.groupby(d_lim, as_index=False)["precio_promedio"]
+                                .mean()
+                                .sort_values("precio_promedio", ascending=False)
+                                .head(top_n_sn_sk)
+                            )
+                            df_sk_plot = df_sk_plot[df_sk_plot[d_lim].isin(set(top_d[d_lim].tolist()))].copy()
+
+                        pref_map_sn = {
+                            "fecha_str": "F",
+                            "entidad": "E",
+                            "central_abasto": "M",
+                            "producto": "C",
+                            "precio_exacto": "X",
+                            "nodo_promedio": "P",
+                        }
+                        nombres_nivel_sn = {
+                            "F": "Fecha",
+                            "E": "Entidad (Origen)",
+                            "M": "Central de abasto",
+                            "C": "Cultivo",
+                            "X": "Precios existentes",
+                            "P": "Promedio",
+                        }
+                        for c_n in niveles_sn:
+                            df_sk_plot[f"n_{c_n}"] = f"{pref_map_sn[c_n]}|" + df_sk_plot[c_n].astype(str)
+
+                        links_sn = pd.concat(
+                            [
+                                df_sk_plot.groupby([f"n_{niveles_sn[i]}", f"n_{niveles_sn[i + 1]}"], as_index=False)["precio_promedio"]
+                                .mean()
+                                .rename(columns={f"n_{niveles_sn[i]}": "src", f"n_{niveles_sn[i + 1]}": "tgt", "precio_promedio": "val"})
+                                for i in range(len(niveles_sn) - 1)
+                            ],
+                            ignore_index=True,
+                        )
+                        links_sn = links_sn[links_sn["val"] > 0]
+
+                        if not links_sn.empty:
+                            nodos_sn = list(dict.fromkeys(links_sn["src"].tolist() + links_sn["tgt"].tolist()))
+                            idx_sn = {n: i for i, n in enumerate(nodos_sn)}
+                            pal_sn = {
+                                "F": ["#f59e0b", "#fb923c", "#eab308", "#fbbf24"],
+                                "E": PALETAS_SANKEY["E"],
+                                "M": PALETAS_SANKEY["M"],
+                                "C": PALETAS_SANKEY["C"],
+                                "X": ["#38bdf8", "#0ea5e9", "#22d3ee", "#818cf8", "#a78bfa"],
+                                "P": ["#4ade80"],
+                            }
+                            cnt_sn = {k: 0 for k in pal_sn}
+                            lbl_sn_full, col_sn, cmap_sn = [], [], {}
+                            for n in nodos_sn:
+                                p_n, e_n = n.split("|", 1)
+                                hx = pal_sn[p_n][cnt_sn[p_n] % len(pal_sn[p_n])]
+                                cnt_sn[p_n] += 1
+                                lbl_sn_full.append(e_n)
+                                col_sn.append(hx)
+                                cmap_sn[n] = hx
+
+                            prefijos_ord_sn = [pref_map_sn[c_n] for c_n in niveles_sn]
+                            n_cols_sn = len(prefijos_ord_sn)
+                            tot_src_sn = links_sn.groupby("src")["val"].sum().to_dict()
+                            tot_tgt_sn = links_sn.groupby("tgt")["val"].sum().to_dict()
+                            val_nodo_sn = {n: max(tot_src_sn.get(n, 0.0), tot_tgt_sn.get(n, 0.0)) for n in nodos_sn}
+
+                            nodos_por_col_sn = {p: [] for p in prefijos_ord_sn}
+                            for n in nodos_sn:
+                                p_n = n.split("|", 1)[0]
+                                if p_n in nodos_por_col_sn:
+                                    nodos_por_col_sn[p_n].append(n)
+                            for p_n in nodos_por_col_sn:
+                                nodos_por_col_sn[p_n].sort(key=lambda x: val_nodo_sn.get(x, 0.0), reverse=True)
+
+                            x_dom_0, x_dom_1 = 0.20, 0.80
+                            y_dom_0, y_dom_1 = 0.04, 0.90
+                            node_x_sn, node_y_sn, node_labels_sn_plot, anotaciones_sn = [], [], [], []
+
+                            for col_i, pref_col in enumerate(prefijos_ord_sn):
+                                x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sn - 1 else col_i / (n_cols_sn - 1))
+                                x_paper_col = x_dom_0 + x_col_rel * (x_dom_1 - x_dom_0)
+                                anotaciones_sn.append(
+                                    dict(
+                                        x=x_paper_col, y=0.96, xref="paper", yref="paper",
+                                        text=f"<b>{nombres_nivel_sn.get(pref_col, '')}</b>",
+                                        showarrow=False, xanchor="center",
+                                        font=dict(color="#d4af37", size=12),
+                                    )
+                                )
+
+                            for n in nodos_sn:
+                                pref_n, etiq_n = n.split("|", 1)
+                                col_i = prefijos_ord_sn.index(pref_n)
+                                lista_col = nodos_por_col_sn[pref_n]
+                                pos_i = lista_col.index(n)
+                                n_en_col = len(lista_col)
+
+                                x_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sn - 1 else col_i / (n_cols_sn - 1))
+                                y_rel = 0.5 if n_en_col == 1 else (0.04 + 0.92 * (pos_i / (n_en_col - 1)))
+                                node_x_sn.append(x_rel)
+                                node_y_sn.append(y_rel)
+                                y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
+
+                                if col_i == 0:
+                                    node_labels_sn_plot.append("")
+                                    anotaciones_sn.append(dict(x=x_dom_0 - 0.015, y=y_paper, xref="paper", yref="paper", text=etiq_n, showarrow=False, xanchor="right", yanchor="middle", font=dict(color="#ffffff", size=11)))
+                                elif col_i == n_cols_sn - 1:
+                                    node_labels_sn_plot.append("")
+                                    anotaciones_sn.append(dict(x=x_dom_1 + 0.015, y=y_paper, xref="paper", yref="paper", text=etiq_n, showarrow=False, xanchor="left", yanchor="middle", font=dict(color="#ffffff", size=11)))
+                                else:
+                                    node_labels_sn_plot.append(etiq_n)
+
+                            fig_sn_sk = go.Figure(
+                                data=[
+                                    go.Sankey(
+                                        arrangement="freeform",
+                                        domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
+                                        node=dict(
+                                            pad=16, thickness=18,
+                                            line=dict(color="#0b1325", width=0.8),
+                                            label=node_labels_sn_plot, x=node_x_sn, y=node_y_sn,
+                                            color=col_sn, customdata=lbl_sn_full,
+                                            hovertemplate="%{customdata}<br>Valor: $%{value:,.2f}<extra></extra>",
+                                        ),
+                                        link=dict(
+                                            source=[idx_sn[s] for s in links_sn["src"]],
+                                            target=[idx_sn[t] for t in links_sn["tgt"]],
+                                            value=links_sn["val"].tolist(),
+                                            color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.42) for s in links_sn["src"]],
+                                            hovertemplate="%{source.customdata} → %{target.customdata}<br>$%{value:,.2f}<extra></extra>",
+                                        ),
+                                    )
+                                ]
+                            )
+                            fig_sn_sk.update_layout(
+                                title=dict(text=f"Sankey SNIIM — {orden_sniim_sk}", font=dict(color="#ffffff", size=15)),
+                                font=dict(color="#ffffff", size=11),
+                                paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
+                                annotations=anotaciones_sn,
+                                uirevision=f"sniim_sk_{orden_sniim_sk}_{mostrar_nodo_prom}_{'_'.join(fechas_sel_sn)}",
+                                margin=dict(l=20, r=20, t=55, b=20), height=540,
+                            )
+                            st.plotly_chart(fig_sn_sk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_sankey_multifecha")
+
+                    elif tipo_vista_sn == "📊 Barras Comparativas por Central":
+                        df_bar_sn = (
+                            df_sk_sn.groupby(["central_abasto", "fecha_str"], as_index=False)["precio_promedio"]
+                            .mean()
+                            .sort_values("precio_promedio", ascending=False)
+                        )
+                        top_cent = df_bar_sn.groupby("central_abasto")["precio_promedio"].mean().nlargest(top_n_sn_sk).index
+                        df_bar_sn = df_bar_sn[df_bar_sn["central_abasto"].isin(top_cent)]
+                        fig_b_sn = px.bar(
+                            df_bar_sn,
+                            x="precio_promedio",
+                            y="central_abasto",
+                            color="fecha_str",
+                            barmode="group",
+                            orientation="h",
+                            text_auto=".2f",
+                            labels={"precio_promedio": "Precio ($)", "central_abasto": "Central de abasto", "fecha_str": "Fecha"},
+                        )
+                        fig_b_sn.add_vline(x=prom_sel, line_dash="dot", line_color="#22c55e", annotation_text=f"Promedio: ${prom_sel:,.2f}", annotation_font_color="#22c55e")
+                        fig_b_sn.update_layout(
+                            template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                            font=dict(color="#ffffff"), yaxis=dict(autorange="reversed"),
+                            margin=dict(l=20, r=40, t=35, b=20), height=520,
+                        )
+                        st.plotly_chart(fig_b_sn, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_barras_cmp")
+
+                    elif tipo_vista_sn == "📦 Distribución de Precios (Boxplot)":
+                        top_ent_box = df_sk_sn.groupby("entidad")["precio_promedio"].mean().nlargest(top_n_sn_sk).index
+                        df_box_sn = df_sk_sn[df_sk_sn["entidad"].isin(top_ent_box)]
+                        fig_box = px.box(
+                            df_box_sn,
+                            x="entidad",
+                            y="precio_promedio",
+                            color="fecha_str",
+                            points="all",
+                            labels={"entidad": "Entidad", "precio_promedio": "Precio ($)", "fecha_str": "Fecha"},
+                        )
+                        fig_box.add_hline(y=prom_sel, line_dash="dot", line_color="#22c55e", annotation_text=f"Promedio: ${prom_sel:,.2f}", annotation_font_color="#22c55e")
+                        fig_box.update_layout(
+                            template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                            font=dict(color="#ffffff"), margin=dict(l=20, r=20, t=35, b=20), height=500,
+                        )
+                        st.plotly_chart(fig_box, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_box_cmp")
+
+                    else:
+                        df_tabla_sn = df_sk_sn[["fecha_str", "producto", "calidad", "entidad", "central_abasto", "precio_promedio"]].copy()
+                        df_tabla_sn.columns = ["Fecha", "Cultivo", "Calidad", "Entidad", "Central de abasto", "Precio ($)"]
+                        df_tabla_sn = df_tabla_sn.sort_values(["Fecha", "Precio ($)"], ascending=[False, False])
+                        st.dataframe(
+                            df_tabla_sn.style.format({"Precio ($)": "${:,.2f}"}),
+                            use_container_width=True,
+                            hide_index=True,
+                            height=460,
+                        )
 
         # =====================================================================
-        # TAB 3: DATOS Y DESCARGA (CSV / EXCEL)
+        # PESTAÑA 3: DESCARGA DE DATOS (CSV Y EXCEL)
         # =====================================================================
-        with tab_datos:
+        with tab_desc:
+            st.markdown("Descarga los datos filtrados de precios históricos, el detalle multi-fecha o la tabla de pronóstico futuro.")
             dl_c1, dl_c2, dl_c3 = st.columns(3)
 
-            # 1. Descarga CSV histórico filtrado
-            csv_hist = df_sn.assign(fecha=df_sn["fecha"].dt.strftime("%Y-%m-%d")).to_csv(index=False).encode("utf-8-sig")
+            df_hist_exp = df_sn.copy()
+            df_hist_exp["fecha"] = df_hist_exp["fecha"].dt.strftime("%Y-%m-%d")
+
             with dl_c1:
+                st.markdown("**1. Histórico SNIIM filtrado**")
                 st.download_button(
-                    label="⬇️ Descargar Histórico SNIIM (CSV)",
-                    data=csv_hist,
-                    file_name="sniim_precios_filtrados.csv",
+                    "⬇️ Descargar Histórico (CSV)",
+                    data=df_hist_exp.to_csv(index=False).encode("utf-8-sig"),
+                    file_name="sniim_historico_filtrado.csv",
                     mime="text/csv",
                     use_container_width=True,
-                    key="dl_sniim_csv_hist",
+                    key="dl_sniim_hist_csv",
+                )
+                st.download_button(
+                    "⬇️ Descargar Histórico (Excel)",
+                    data=_df_a_excel_bytes(df_hist_exp, "Historico_SNIIM"),
+                    file_name="sniim_historico_filtrado.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                    key="dl_sniim_hist_xlsx",
                 )
 
-            # 2. Descarga CSV pronóstico futuro
-            csv_pron = df_pronostico.to_csv(index=False).encode("utf-8-sig")
             with dl_c2:
-                st.download_button(
-                    label=f"⬇️ Descargar Pronóstico {dias_pronostico}d (CSV)",
-                    data=csv_pron,
-                    file_name=f"sniim_pronostico_{dias_pronostico}d.csv",
-                    mime="text/csv",
-                    use_container_width=True,
-                    key="dl_sniim_csv_pron",
-                )
-
-            # 3. Descarga Excel combinado (Histórico + Pronóstico + Resumen por Origen)
-            with dl_c3:
-                try:
-                    buf_xlsx = io.BytesIO()
-                    with pd.ExcelWriter(buf_xlsx, engine="openpyxl") as writer:
-                        df_sn.assign(fecha=df_sn["fecha"].dt.strftime("%Y-%m-%d")).to_excel(writer, sheet_name="Historico_SNIIM", index=False)
-                        df_pronostico.to_excel(writer, sheet_name="Pronostico", index=False)
-                        df_sn.groupby(["origen", "producto"], as_index=False)["precio_promedio"].mean().to_excel(writer, sheet_name="Precio_por_Origen", index=False)
+                st.markdown("**2. Pronóstico de precios futuros**")
+                if not df_pron_export.empty:
                     st.download_button(
-                        label="⬇️ Descargar Reporte Completo (Excel)",
-                        data=buf_xlsx.getvalue(),
-                        file_name="reporte_precios_sniim.xlsx",
+                        "⬇️ Descargar Pronóstico (CSV)",
+                        data=df_pron_export.to_csv(index=False).encode("utf-8-sig"),
+                        file_name="sniim_pronostico_precios.csv",
+                        mime="text/csv",
+                        use_container_width=True,
+                        key="dl_sniim_pron_csv",
+                    )
+                    st.download_button(
+                        "⬇️ Descargar Pronóstico (Excel)",
+                        data=_df_a_excel_bytes(df_pron_export, "Pronostico_SNIIM"),
+                        file_name="sniim_pronostico_precios.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         use_container_width=True,
-                        key="dl_sniim_xlsx_all",
+                        key="dl_sniim_pron_xlsx",
                     )
-                except Exception:
-                    st.caption("Instala `openpyxl` para habilitar la descarga en Excel (.xlsx).")
+                else:
+                    st.info("Sin suficientes observaciones para exportar pronóstico.")
 
-            st.markdown("#### 🔮 Tabla de Pronóstico Futuro")
-            st.dataframe(df_pronostico, use_container_width=True, hide_index=True)
-
-            st.markdown("#### 📋 Vista previa de registros filtrados (últimos 200)")
-            st.dataframe(
-                df_sn.sort_values("fecha", ascending=False).head(200).assign(fecha=lambda d: d["fecha"].dt.strftime("%Y-%m-%d")),
-                use_container_width=True,
-                hide_index=True,
-            )
+            with dl_c3:
+                st.markdown("**3. Selección Multi-Fecha**")
+                if not df_sk_sn.empty:
+                    df_mf_exp = df_sk_sn[["fecha_str", "producto", "calidad", "entidad", "central_abasto", "precio_promedio"]].copy()
+                    st.download_button(
+                        "⬇️ Descargar Multi-Fecha (CSV)",
+                        data=df_mf_exp.to_csv(index=False).encode("utf-8-sig"),
+                        file_name="sniim_multifecha.csv",
+                        mime="text/csv",
+                        use_container_width=True,
+                        key="dl_sniim_mf_csv",
+                    )
+                    st.download_button(
+                        "⬇️ Descargar Multi-Fecha (Excel)",
+                        data=_df_a_excel_bytes(df_mf_exp, "MultiFecha_SNIIM"),
+                        file_name="sniim_multifecha.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True,
+                        key="dl_sniim_mf_xlsx",
+                    )
+                else:
+                    st.info("Selecciona al menos una fecha en la pestaña Multi-Fecha.")
