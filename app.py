@@ -2684,6 +2684,69 @@ else:
                             max_nodos_col = max((len(v) for v in nodos_por_col_sn.values()), default=6)
                             alto_dinamico = max(560, min(880, max_nodos_col * 36))
 
+                            # 1. Ocultar el enlace delgado por defecto entre Fecha (F) y Precio promedio (PM)
+                            link_colors_sn = []
+                            for s_lnk, t_lnk in zip(links_sn["src"], links_sn["tgt"]):
+                                if s_lnk.startswith("F|") and t_lnk.startswith("PM|"):
+                                    link_colors_sn.append("rgba(0, 0, 0, 0)")
+                                else:
+                                    link_colors_sn.append(hex_to_rgba(cmap_sn.get(s_lnk, "#94a3b8"), 0.28))
+
+                            # 2. Dibujar embudo curvo (Bézier) desde el nodo compacto de Fecha hasta todo el alto de Precio promedio
+                            shapes_embudo = []
+                            if len(prefijos_ord_sn) >= 2 and prefijos_ord_sn[0] == "F" and prefijos_ord_sn[1] == "PM":
+                                x_f_right = x_dom_0 + x_cols_rel[0] * (x_dom_1 - x_dom_0) + 0.012
+                                x_pm_left = x_dom_0 + x_cols_rel[1] * (x_dom_1 - x_dom_0) - 0.002
+                                x_mid = (x_f_right + x_pm_left) / 2.0
+
+                                y_paper_map = {
+                                    n_key: y_dom_1 - node_y_sn[n_i] * (y_dom_1 - y_dom_0)
+                                    for n_i, n_key in enumerate(nodos_sn)
+                                }
+
+                                lista_pm = nodos_por_col_sn.get("PM", [])
+                                n_pm = max(1, len(lista_pm))
+                                tot_pm_val = sum(val_nodo_sn.get(k, 1.0) for k in lista_pm) or 1.0
+
+                                # Rango vertical [y_bot, y_top] de cada barra verde (PM)
+                                pm_spans = {}
+                                pad_pm = 0.025 if n_pm > 1 else 0.0
+                                alto_disp = (y_dom_1 - y_dom_0) - pad_pm * (n_pm - 1)
+                                y_cursor = y_dom_1
+                                for pm_k in lista_pm:
+                                    frac = val_nodo_sn.get(pm_k, 1.0) / tot_pm_val
+                                    h_bar = max(0.06, alto_disp * frac)
+                                    pm_spans[pm_k] = (max(y_dom_0, y_cursor - h_bar), y_cursor)
+                                    y_cursor = y_cursor - h_bar - pad_pm
+
+                                links_f_pm = links_sn[links_sn["src"].str.startswith("F|") & links_sn["tgt"].str.startswith("PM|")]
+                                for _, r_fp in links_f_pm.iterrows():
+                                    src_f, tgt_pm = r_fp["src"], r_fp["tgt"]
+                                    if src_f in y_paper_map and tgt_pm in pm_spans:
+                                        yc_f = y_paper_map[src_f]
+                                        h_f = 0.028  # Altura compacta de salida en el nodo Fecha
+                                        y0_top = min(y_dom_1, yc_f + h_f)
+                                        y0_bot = max(y_dom_0, yc_f - h_f)
+                                        y1_bot, y1_top = pm_spans[tgt_pm]
+
+                                        path_bezier = (
+                                            f"M {x_f_right:.4f},{y0_top:.4f} "
+                                            f"C {x_mid:.4f},{y0_top:.4f} {x_mid:.4f},{y1_top:.4f} {x_pm_left:.4f},{y1_top:.4f} "
+                                            f"L {x_pm_left:.4f},{y1_bot:.4f} "
+                                            f"C {x_mid:.4f},{y1_bot:.4f} {x_mid:.4f},{y0_bot:.4f} {x_f_right:.4f},{y0_bot:.4f} Z"
+                                        )
+                                        shapes_embudo.append(
+                                            dict(
+                                                type="path",
+                                                path=path_bezier,
+                                                xref="paper",
+                                                yref="paper",
+                                                fillcolor=hex_to_rgba(cmap_sn.get(src_f, "#f59e0b"), 0.34),
+                                                line=dict(width=0),
+                                                layer="below",
+                                            )
+                                        )
+
                             fig_sn_sk = go.Figure(
                                 data=[
                                     go.Sankey(
@@ -2701,7 +2764,7 @@ else:
                                             source=[idx_sn[s] for s in links_sn["src"]],
                                             target=[idx_sn[t] for t in links_sn["tgt"]],
                                             value=links_sn["val"].tolist(),
-                                            color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.28) for s in links_sn["src"]],
+                                            color=link_colors_sn,
                                             hovertemplate="%{source.customdata} → %{target.customdata}<br>$%{value:,.2f}<extra></extra>",
                                         ),
                                     )
@@ -2712,6 +2775,7 @@ else:
                                 font=dict(color="#ffffff", size=12),
                                 paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
                                 annotations=anotaciones_sn,
+                                shapes=shapes_embudo,
                                 uirevision=f"sniim_sk_{orden_sniim_sk}_{mostrar_nodo_prom}_{'_'.join(fechas_sel_sn)}",
                                 margin=dict(l=15, r=15, t=55, b=15), height=alto_dinamico,
                             )
