@@ -2058,11 +2058,14 @@ def cargar_datos_sniim():
     except Exception:
         return pd.DataFrame()
 
-def _df_a_excel_bytes(df_export: pd.DataFrame, nombre_hoja: str = "Datos_SNIIM") -> bytes:
-    buf = io.BytesIO()
-    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-        df_export.to_excel(writer, index=False, sheet_name=nombre_hoja[:31])
-    return buf.getvalue()
+def _df_a_excel_bytes(df_export: pd.DataFrame, nombre_hoja: str = "Datos_SNIIM"):
+    try:
+        buf = io.BytesIO()
+        with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+            df_export.to_excel(writer, index=False, sheet_name=nombre_hoja[:31])
+        return buf.getvalue()
+    except ImportError:
+        return None
 
 df_sniim = cargar_datos_sniim()
 
@@ -2368,46 +2371,69 @@ else:
                     s4.metric("🏷️ Precios distintos", f"{n_precios_dist}")
 
                     if tipo_vista_sn == "🔀 Diagrama Sankey":
-                        FLUJOS_SNIIM = {
-                            "Central de abasto → Precios existentes → Entidad (origen) [+ Promedio]": ["central_abasto", "precio_exacto", "entidad"],
-                            "Fechas → Central de abasto → Precios existentes → Entidad": ["fecha_str", "central_abasto", "precio_exacto", "entidad"],
-                            "Fechas → Entidad → Central de abasto → Cultivo": ["fecha_str", "entidad", "central_abasto", "producto"],
-                            "Fechas → Cultivo → Central de abasto → Entidad": ["fecha_str", "producto", "central_abasto", "entidad"],
-                            "Fechas → Entidad → Central de abasto": ["fecha_str", "entidad", "central_abasto"],
-                            "Fechas → Cultivo → Central de abasto": ["fecha_str", "producto", "central_abasto"],
-                            "Fechas → Entidad → Cultivo": ["fecha_str", "entidad", "producto"],
-                        }
-                        sk_o1, sk_o2 = st.columns([2.5, 1.2])
+                        import itertools
+
+                        # Fecha -> Precio promedio siempre van como 1ra y 2da variable;
+                        # las otras 3 variables se permutan en 5, 4 y 3 niveles (15 combinaciones en total).
+                        VARS_COMBINABLES = [
+                            ("central_abasto", "Central de abasto"),
+                            ("precio_entidad", "Precio por entidad"),
+                            ("precio_central", "Precio por central de abasto"),
+                        ]
+
+                        FLUJOS_SNIIM = {}
+                        # Combinaciones de 5 variables (6 permutaciones)
+                        for perm in itertools.permutations(VARS_COMBINABLES, 3):
+                            etiqueta = "5 vars: Fecha → Precio promedio → " + " → ".join(p[1] for p in perm)
+                            FLUJOS_SNIIM[etiqueta] = ["fecha_str", "precio_prom_fecha"] + [p[0] for p in perm]
+                        # Combinaciones de 4 variables (6 permutaciones)
+                        for perm in itertools.permutations(VARS_COMBINABLES, 2):
+                            etiqueta = "4 vars: Fecha → Precio promedio → " + " → ".join(p[1] for p in perm)
+                            FLUJOS_SNIIM[etiqueta] = ["fecha_str", "precio_prom_fecha"] + [p[0] for p in perm]
+                        # Combinaciones de 3 variables (3 permutaciones)
+                        for perm in itertools.permutations(VARS_COMBINABLES, 1):
+                            etiqueta = "3 vars: Fecha → Precio promedio → " + perm[0][1]
+                            FLUJOS_SNIIM[etiqueta] = ["fecha_str", "precio_prom_fecha", perm[0][0]]
+
+                        sk_o1, sk_o2 = st.columns([2.6, 1.1])
                         with sk_o1:
                             orden_sniim_sk = st.selectbox(
-                                "🔄 Orden del flujo Sankey",
+                                "🔄 Orden del flujo Sankey (5, 4 y 3 variables)",
                                 options=list(FLUJOS_SNIIM.keys()),
                                 key="sniim_orden_sankey",
                             )
                         with sk_o2:
                             st.write("")
                             mostrar_nodo_prom = st.checkbox(
-                                "➕ Agregar nodo de Promedio al final",
+                                "➕ Mantener nodo de Promedio final",
                                 value=True,
                                 key="sniim_mostrar_nodo_prom",
                             )
 
                         df_sk_plot = df_sk_sn.copy()
-                        df_sk_plot["precio_exacto"] = df_sk_plot["precio_promedio"].map(lambda v: f"${v:,.2f}")
-                        df_sk_plot["nodo_promedio"] = f"Promedio: ${prom_sel:,.2f}"
+
+                        # Construir los nodos de precios por nivel
+                        prom_por_fecha = df_sk_plot.groupby("fecha_str")["precio_promedio"].transform("mean")
+                        df_sk_plot["precio_prom_fecha"] = prom_por_fecha.map(lambda v: f"Prom. ${v:,.2f}")
+
+                        prom_por_entidad = df_sk_plot.groupby(["fecha_str", "entidad"])["precio_promedio"].transform("mean")
+                        df_sk_plot["precio_entidad"] = (
+                            df_sk_plot["entidad"].astype(str) + " ($" + prom_por_entidad.map(lambda v: f"{v:,.2f}") + ")"
+                        )
+
+                        df_sk_plot["precio_central"] = df_sk_plot["precio_promedio"].map(lambda v: f"${v:,.2f}")
+                        df_sk_plot["nodo_promedio"] = f"Promedio final: ${prom_sel:,.2f}"
 
                         niveles_sn = list(FLUJOS_SNIIM[orden_sniim_sk])
                         if mostrar_nodo_prom:
                             niveles_sn.append("nodo_promedio")
 
                         for d_lim in niveles_sn:
-                            if d_lim in ("fecha_str", "nodo_promedio"):
+                            if d_lim in ("fecha_str", "precio_prom_fecha", "nodo_promedio"):
                                 continue
                             if d_lim == "central_abasto" and sel_centrales_nodos:
                                 continue
-                            if d_lim == "entidad" and sel_entidades_nodos:
-                                continue
-                            if d_lim == "producto" and sel_cultivos_nodos:
+                            if d_lim == "precio_entidad" and sel_entidades_nodos:
                                 continue
                             top_d = (
                                 df_sk_plot.groupby(d_lim, as_index=False)["precio_promedio"]
@@ -2419,19 +2445,19 @@ else:
 
                         pref_map_sn = {
                             "fecha_str": "F",
-                            "entidad": "E",
+                            "precio_prom_fecha": "PM",
                             "central_abasto": "M",
-                            "producto": "C",
-                            "precio_exacto": "X",
-                            "nodo_promedio": "P",
+                            "precio_entidad": "PE",
+                            "precio_central": "PC",
+                            "nodo_promedio": "PF",
                         }
                         nombres_nivel_sn = {
                             "F": "Fecha",
-                            "E": "Entidad (Origen)",
+                            "PM": "Precio promedio",
                             "M": "Central de abasto",
-                            "C": "Cultivo",
-                            "X": "Precios existentes",
-                            "P": "Promedio",
+                            "PE": "Precio por entidad",
+                            "PC": "Precio por central",
+                            "PF": "Promedio final",
                         }
                         for c_n in niveles_sn:
                             df_sk_plot[f"n_{c_n}"] = f"{pref_map_sn[c_n]}|" + df_sk_plot[c_n].astype(str)
@@ -2452,11 +2478,11 @@ else:
                             idx_sn = {n: i for i, n in enumerate(nodos_sn)}
                             pal_sn = {
                                 "F": ["#f59e0b", "#fb923c", "#eab308", "#fbbf24"],
-                                "E": PALETAS_SANKEY["E"],
+                                "PM": ["#22c55e", "#10b981", "#84cc16", "#34d399"],
                                 "M": PALETAS_SANKEY["M"],
-                                "C": PALETAS_SANKEY["C"],
-                                "X": ["#38bdf8", "#0ea5e9", "#22d3ee", "#818cf8", "#a78bfa"],
-                                "P": ["#4ade80"],
+                                "PE": PALETAS_SANKEY["E"],
+                                "PC": ["#38bdf8", "#0ea5e9", "#22d3ee", "#818cf8", "#a78bfa"],
+                                "PF": ["#4ade80"],
                             }
                             cnt_sn = {k: 0 for k in pal_sn}
                             lbl_sn_full, col_sn, cmap_sn = [], [], {}
@@ -2482,7 +2508,7 @@ else:
                             for p_n in nodos_por_col_sn:
                                 nodos_por_col_sn[p_n].sort(key=lambda x: val_nodo_sn.get(x, 0.0), reverse=True)
 
-                            x_dom_0, x_dom_1 = 0.20, 0.80
+                            x_dom_0, x_dom_1 = 0.18, 0.82
                             y_dom_0, y_dom_1 = 0.04, 0.90
                             node_x_sn, node_y_sn, node_labels_sn_plot, anotaciones_sn = [], [], [], []
 
