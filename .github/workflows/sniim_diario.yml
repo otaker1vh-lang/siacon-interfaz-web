@@ -1,0 +1,31 @@
+name: Actualizar Precios SNIIM
+
+on:
+  schedule:
+    - cron: "0 14 * * 1-6"  # Lunes a sábado a las 8:00 AM (hora CDMX)
+  workflow_dispatch:        # Permite ejecutarlo manualmente cuando quieras
+
+jobs:
+  sync_sniim:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependencias
+        run: pip install pandas lxml beautifulsoup4 requests psycopg2-binary
+
+      - name: Actualizar precios SNIIM en Supabase
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: python actualizar_sniim.py
+
+      - name: Validar fechas y precios en Supabase
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: python validar_sniim_supabase.py
