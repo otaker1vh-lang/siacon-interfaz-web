@@ -88,6 +88,65 @@ st.markdown("""
     }
     
     .analisis-box { background-color: #1e293b; padding: 20px; border-radius: 8px; border-left: 5px solid #2E7D32; margin-top: 10px; font-size: 15px;}
+
+/* === OPTIMIZACIÓN RESPONSIVA PARA CELULAR === */
+    @media (max-width: 768px) {
+        .block-container {
+            padding-top: 1.2rem !important;
+            padding-left: 0.75rem !important;
+            padding-right: 0.75rem !important;
+            padding-bottom: 2rem !important;
+        }
+        .main-title {
+            font-size: 21px !important;
+        }
+        .subtitle {
+            font-size: 10px !important;
+            margin-bottom: 14px !important;
+        }
+        /* Controles táctiles más cómodos */
+        .stButton > button,
+        .stDownloadButton > button,
+        div[data-testid="stPopover"] > button {
+            min-height: 46px !important;
+            font-size: 14px !important;
+        }
+        .stSelectbox > div > div,
+        .stMultiSelect > div > div,
+        .stTextInput > div > div {
+            min-height: 44px !important;
+            font-size: 15px !important;
+        }
+        /* Pestañas con scroll horizontal limpio en pantalla angosta */
+        div[data-baseweb="tab-list"] {
+            overflow-x: auto !important;
+            flex-wrap: nowrap !important;
+            gap: 6px !important;
+            padding-bottom: 4px !important;
+        }
+        button[data-baseweb="tab"] {
+            white-space: nowrap !important;
+            font-size: 13px !important;
+            padding: 8px 12px !important;
+        }
+        /* Tarjetas KPI compactas y legibles */
+        div[data-testid="stMetric"] {
+            background-color: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 10px 12px !important;
+            margin-bottom: 6px !important;
+        }
+        div[data-testid="stMetricValue"] {
+            font-size: 20px !important;
+        }
+        /* Evitar que gráficas anchas desborden la pantalla */
+        .js-plotly-plot, .plotly {
+            max-width: 100% !important;
+            overflow-x: auto !important;
+        }
+    }
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -2072,6 +2131,20 @@ df_sniim = cargar_datos_sniim()
 if df_sniim.empty:
     st.info("ℹ️ Aún no hay datos en la tabla `sniim_precios` de Supabase ni en `sniim_estandarizado.csv`. Ejecuta `estandarizar_sniim.py` y sube el archivo a Supabase.")
 else:
+    # Indicador automático de frescura de datos SNIIM
+    ultima_fecha_sniim = df_sniim["fecha"].max().date()
+    dias_sin_act = (pd.Timestamp.today().date() - ultima_fecha_sniim).days
+    if dias_sin_act <= 4:
+        st.caption(
+            f"🟢 Base SNIIM al día — Última fecha: **{ultima_fecha_sniim}** "
+            f"(hace {dias_sin_act} día(s)) | **{len(df_sniim):,}** registros | **{df_sniim['producto'].nunique()}** cultivos."
+        )
+    else:
+        st.warning(
+            f"⚠️ Base SNIIM desactualizada — Última fecha registrada: **{ultima_fecha_sniim}** "
+            f"(hace {dias_sin_act} días). Revisa la ejecución de `actualizar_sniim.py`."
+        )
+
     # Filtros globales de la Sección 3 (limpios y en una sola fila)
     p_c1, p_c2, p_c3, p_c4 = st.columns([1.4, 1.2, 1.0, 1.0])
     with p_c1:
@@ -2508,21 +2581,33 @@ else:
                             for p_n in nodos_por_col_sn:
                                 nodos_por_col_sn[p_n].sort(key=lambda x: val_nodo_sn.get(x, 0.0), reverse=True)
 
-                            x_dom_0, x_dom_1 = 0.18, 0.82
-                            y_dom_0, y_dom_1 = 0.04, 0.90
+                            # Posición X no uniforme: Fecha (col 0) compacta a la izquierda,
+                            # y desde la 2da variable se distribuye ampliamente en todo el espacio.
+                            if n_cols_sn >= 3:
+                                x_cols_rel = [0.001, 0.14] + [
+                                    0.14 + (0.859 * (i / (n_cols_sn - 2))) for i in range(1, n_cols_sn - 1)
+                                ]
+                                x_cols_rel[-1] = 0.999
+                            else:
+                                x_cols_rel = [0.001, 0.999]
+
+                            x_dom_0, x_dom_1 = 0.14, 0.84
+                            y_dom_0, y_dom_1 = 0.03, 0.91
                             node_x_sn, node_y_sn, node_labels_sn_plot, anotaciones_sn = [], [], [], []
 
                             for col_i, pref_col in enumerate(prefijos_ord_sn):
-                                x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sn - 1 else col_i / (n_cols_sn - 1))
-                                x_paper_col = x_dom_0 + x_col_rel * (x_dom_1 - x_dom_0)
+                                x_paper_col = x_dom_0 + x_cols_rel[col_i] * (x_dom_1 - x_dom_0)
                                 anotaciones_sn.append(
                                     dict(
-                                        x=x_paper_col, y=0.96, xref="paper", yref="paper",
+                                        x=x_paper_col, y=0.97, xref="paper", yref="paper",
                                         text=f"<b>{nombres_nivel_sn.get(pref_col, '')}</b>",
                                         showarrow=False, xanchor="center",
                                         font=dict(color="#d4af37", size=12),
                                     )
                                 )
+
+                            def _acortar(txt: str, max_len: int = 24) -> str:
+                                return txt if len(txt) <= max_len else txt[: max_len - 1] + "…"
 
                             for n in nodos_sn:
                                 pref_n, etiq_n = n.split("|", 1)
@@ -2531,29 +2616,55 @@ else:
                                 pos_i = lista_col.index(n)
                                 n_en_col = len(lista_col)
 
-                                x_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sn - 1 else col_i / (n_cols_sn - 1))
-                                y_rel = 0.5 if n_en_col == 1 else (0.04 + 0.92 * (pos_i / (n_en_col - 1)))
+                                x_rel = x_cols_rel[col_i]
+                                # Columna 0 (Fecha): agrupada pequeña en el centro vertical;
+                                # Columna 1 en adelante: ocupa todo el espacio vertical (0.02 a 0.98)
+                                if col_i == 0:
+                                    y_rel = 0.5 if n_en_col == 1 else (0.38 + 0.24 * (pos_i / (n_en_col - 1)))
+                                else:
+                                    y_rel = 0.5 if n_en_col == 1 else (0.02 + 0.96 * (pos_i / (n_en_col - 1)))
+
                                 node_x_sn.append(x_rel)
                                 node_y_sn.append(y_rel)
                                 y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
 
                                 if col_i == 0:
                                     node_labels_sn_plot.append("")
-                                    anotaciones_sn.append(dict(x=x_dom_0 - 0.015, y=y_paper, xref="paper", yref="paper", text=etiq_n, showarrow=False, xanchor="right", yanchor="middle", font=dict(color="#ffffff", size=11)))
+                                    anotaciones_sn.append(
+                                        dict(
+                                            x=x_dom_0 - 0.012, y=y_paper, xref="paper", yref="paper",
+                                            text=f"<b>{etiq_n}</b>", showarrow=False,
+                                            xanchor="right", yanchor="middle",
+                                            bgcolor="rgba(11, 19, 37, 0.85)", borderpad=3,
+                                            font=dict(color="#fde68a", size=11),
+                                        )
+                                    )
                                 elif col_i == n_cols_sn - 1:
                                     node_labels_sn_plot.append("")
-                                    anotaciones_sn.append(dict(x=x_dom_1 + 0.015, y=y_paper, xref="paper", yref="paper", text=etiq_n, showarrow=False, xanchor="left", yanchor="middle", font=dict(color="#ffffff", size=11)))
+                                    anotaciones_sn.append(
+                                        dict(
+                                            x=x_dom_1 + 0.012, y=y_paper, xref="paper", yref="paper",
+                                            text=_acortar(etiq_n, 28), showarrow=False,
+                                            xanchor="left", yanchor="middle",
+                                            bgcolor="rgba(11, 19, 37, 0.85)", borderpad=3,
+                                            font=dict(color="#ffffff", size=11),
+                                        )
+                                    )
                                 else:
-                                    node_labels_sn_plot.append(etiq_n)
+                                    node_labels_sn_plot.append(_acortar(etiq_n, 22))
+
+                            max_nodos_col = max((len(v) for v in nodos_por_col_sn.values()), default=6)
+                            alto_dinamico = max(560, min(880, max_nodos_col * 36))
 
                             fig_sn_sk = go.Figure(
                                 data=[
                                     go.Sankey(
                                         arrangement="freeform",
                                         domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
+                                        textfont=dict(color="#ffffff", size=12, family="Arial, sans-serif"),
                                         node=dict(
-                                            pad=16, thickness=18,
-                                            line=dict(color="#0b1325", width=0.8),
+                                            pad=20, thickness=16,
+                                            line=dict(color="#0b1325", width=1.0),
                                             label=node_labels_sn_plot, x=node_x_sn, y=node_y_sn,
                                             color=col_sn, customdata=lbl_sn_full,
                                             hovertemplate="%{customdata}<br>Valor: $%{value:,.2f}<extra></extra>",
@@ -2562,7 +2673,7 @@ else:
                                             source=[idx_sn[s] for s in links_sn["src"]],
                                             target=[idx_sn[t] for t in links_sn["tgt"]],
                                             value=links_sn["val"].tolist(),
-                                            color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.42) for s in links_sn["src"]],
+                                            color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.28) for s in links_sn["src"]],
                                             hovertemplate="%{source.customdata} → %{target.customdata}<br>$%{value:,.2f}<extra></extra>",
                                         ),
                                     )
@@ -2570,11 +2681,11 @@ else:
                             )
                             fig_sn_sk.update_layout(
                                 title=dict(text=f"Sankey SNIIM — {orden_sniim_sk}", font=dict(color="#ffffff", size=15)),
-                                font=dict(color="#ffffff", size=11),
+                                font=dict(color="#ffffff", size=12),
                                 paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
                                 annotations=anotaciones_sn,
                                 uirevision=f"sniim_sk_{orden_sniim_sk}_{mostrar_nodo_prom}_{'_'.join(fechas_sel_sn)}",
-                                margin=dict(l=20, r=20, t=55, b=20), height=540,
+                                margin=dict(l=15, r=15, t=55, b=15), height=alto_dinamico,
                             )
                             st.plotly_chart(fig_sn_sk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_sankey_multifecha")
 
