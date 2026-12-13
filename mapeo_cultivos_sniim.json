@@ -1,0 +1,716 @@
+[
+  {
+    "id_sniim": "133",
+    "producto_sniim": "Aguacate Hass - Primera",
+    "producto_local": "Aguacate Hass",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "136",
+    "producto_sniim": "Aguacate Hass - Calidad extra",
+    "producto_local": "Aguacate Hass",
+    "calidad_sniim": "Calidad extra",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "137",
+    "producto_sniim": "Aguacate Hass - Calidad super extra",
+    "producto_local": "Aguacate Hass",
+    "calidad_sniim": "Calidad super extra",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "135",
+    "producto_sniim": "Aguacate Hass adelantado - Primera",
+    "producto_local": "Aguacate Hass adelantado",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "142",
+    "producto_sniim": "Ajo Blanco - Primera",
+    "producto_local": "Ajo Blanco",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "144",
+    "producto_sniim": "Ajo Blanco # 8 - Primera",
+    "producto_local": "Ajo Blanco # 8",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "146",
+    "producto_sniim": "Ajo Morado - Primera",
+    "producto_local": "Ajo Morado",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "166",
+    "producto_sniim": "Calabacita Criolla - Primera",
+    "producto_local": "Calabacita Criolla",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "170",
+    "producto_sniim": "Calabacita Italiana - Primera",
+    "producto_local": "Calabacita Italiana",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "180",
+    "producto_sniim": "Calabacita regional - Primera",
+    "producto_local": "Calabacita regional",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "175",
+    "producto_sniim": "Camote - Primera",
+    "producto_local": "Camote",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "183",
+    "producto_sniim": "Cebolla Bola - Primera",
+    "producto_local": "Cebolla Bola",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "182",
+    "producto_sniim": "Cebolla Bola grande - Primera",
+    "producto_local": "Cebolla Bola grande",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "190",
+    "producto_sniim": "Cebolla de rabo - Primera",
+    "producto_local": "Cebolla de rabo",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "187",
+    "producto_sniim": "Cebolla Morada - Primera",
+    "producto_local": "Cebolla Morada",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "253",
+    "producto_sniim": "Col grande - Primera",
+    "producto_local": "Col grande",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "257",
+    "producto_sniim": "Col mediana - Primera",
+    "producto_local": "Col mediana",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "265",
+    "producto_sniim": "Col sin clasificación - Primera",
+    "producto_local": "Col sin clasificación",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "260",
+    "producto_sniim": "Coliflor sin clasificación - Primera",
+    "producto_local": "Col sin clasificación",
+    "calidad_sniim": "Primera",
+    "tipo_match": "similar_base"
+  },
+  {
+    "id_sniim": "275",
+    "producto_sniim": "Chayote - Primera",
+    "producto_local": "Chayote",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "272",
+    "producto_sniim": "Chayote sin espinas - Primera",
+    "producto_local": "Chayote sin espinas",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "216",
+    "producto_sniim": "Chile ancho - Primera",
+    "producto_local": "Chile ancho",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "213",
+    "producto_sniim": "Chile de Árbol fresco - Primera",
+    "producto_local": "Chile de Árbol fresco",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "217",
+    "producto_sniim": "Chile de Árbol seco - Primera",
+    "producto_local": "Chile de Árbol seco",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "228",
+    "producto_sniim": "Chile Guajillo - Primera",
+    "producto_local": "Chile Guajillo",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "230",
+    "producto_sniim": "Chile Habanero - Primera",
+    "producto_local": "Chile Habanero",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "233",
+    "producto_sniim": "Chile Jalapeño - Primera",
+    "producto_local": "Chile Jalapeño",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "236",
+    "producto_sniim": "Chile Mirasol - Primera",
+    "producto_local": "Chile Mirasol",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "237",
+    "producto_sniim": "Chile Pasilla - Primera",
+    "producto_local": "Chile Pasilla",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "242",
+    "producto_sniim": "Chile Poblano - Primera",
+    "producto_local": "Chile Poblano",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "245",
+    "producto_sniim": "Chile Puya seco - Primera",
+    "producto_local": "Chile Puya seco",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "246",
+    "producto_sniim": "Chile Serrano - Primera",
+    "producto_local": "Chile Serrano",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "290",
+    "producto_sniim": "Durazno Amarillo - Primera",
+    "producto_local": "Durazno Amarillo",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "294",
+    "producto_sniim": "Durazno Melocotón - Primera",
+    "producto_local": "Durazno Melocotón",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "297",
+    "producto_sniim": "Durazno Prisco - Primera",
+    "producto_local": "Durazno Prisco",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "302",
+    "producto_sniim": "Ejote - Primera",
+    "producto_local": "Ejote",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "299",
+    "producto_sniim": "Ejote largo - Primera",
+    "producto_local": "Ejote largo",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "304",
+    "producto_sniim": "Ejote redondo - Primera",
+    "producto_local": "Ejote redondo",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "312",
+    "producto_sniim": "Epazote - Primera",
+    "producto_local": "Epazote",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "378",
+    "producto_sniim": "Guayaba - Primera",
+    "producto_local": "Guayaba",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "401",
+    "producto_sniim": "Lechuga Orejona grande - Primera",
+    "producto_local": "Lechuga Orejona grande",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "403",
+    "producto_sniim": "Lechuga Orejona sin clasificación - Primera",
+    "producto_local": "Lechuga Orejona sin clasificación",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "405",
+    "producto_sniim": "Lechuga Romanita grande - Primera",
+    "producto_local": "Lechuga Romanita grande",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "407",
+    "producto_sniim": "Lechuga Romanita mediana - Primera",
+    "producto_local": "Lechuga Romanita mediana",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "409",
+    "producto_sniim": "Lechuga Romanita sin clasificación - Primera",
+    "producto_local": "Lechuga Romanita sin clasificación",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "417",
+    "producto_sniim": "Limón c/semilla # 2 - Primera",
+    "producto_local": "Limón c/semilla # 5",
+    "calidad_sniim": "Primera",
+    "tipo_match": "similar_base"
+  },
+  {
+    "id_sniim": "418",
+    "producto_sniim": "Limón c/semilla # 3 - Primera",
+    "producto_local": "Limón c/semilla # 5",
+    "calidad_sniim": "Primera",
+    "tipo_match": "similar_base"
+  },
+  {
+    "id_sniim": "419",
+    "producto_sniim": "Limón c/semilla # 4 - Primera",
+    "producto_local": "Limón c/semilla # 5",
+    "calidad_sniim": "Primera",
+    "tipo_match": "similar_base"
+  },
+  {
+    "id_sniim": "421",
+    "producto_sniim": "Limón c/semilla # 5 - Primera",
+    "producto_local": "Limón c/semilla # 5",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "519",
+    "producto_sniim": "Manzana Golden Delicious - Primera",
+    "producto_local": "Manzana Golden Delicious",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "522",
+    "producto_sniim": "Manzana Red Delicious - Primera",
+    "producto_local": "Manzana Red Delicious",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "526",
+    "producto_sniim": "Manzana Starking - Primera",
+    "producto_local": "Manzana Starking",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "500",
+    "producto_sniim": "Melón Cantaloupe # 12 - Primera",
+    "producto_local": "Melón Cantaloupe # 12",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "501",
+    "producto_sniim": "Melon Cantaloupe # 14 - Primera",
+    "producto_local": "Melon Cantaloupe # 14",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "502",
+    "producto_sniim": "Melón Cantaloupe # 15 - Primera",
+    "producto_local": "Melón Cantaloupe # 15",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "503",
+    "producto_sniim": "Melón Cantaloupe # 16 - Primera",
+    "producto_local": "Melon Cantaloupe # 36",
+    "calidad_sniim": "Primera",
+    "tipo_match": "similar_base"
+  },
+  {
+    "id_sniim": "505",
+    "producto_sniim": "Melón Cantaloupe # 18 - Primera",
+    "producto_local": "Melón Cantaloupe # 18",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "506",
+    "producto_sniim": "Melón Cantaloupe # 22 - Primera",
+    "producto_local": "Melón Cantaloupe # 27",
+    "calidad_sniim": "Primera",
+    "tipo_match": "similar_base"
+  },
+  {
+    "id_sniim": "507",
+    "producto_sniim": "Melón Cantaloupe # 23 - Primera",
+    "producto_local": "Melón Cantaloupe # 23",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "508",
+    "producto_sniim": "Melón Cantaloupe # 27 - Primera",
+    "producto_local": "Melón Cantaloupe # 27",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "510",
+    "producto_sniim": "Melon Cantaloupe # 36 - Primera",
+    "producto_local": "Melon Cantaloupe # 36",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "512",
+    "producto_sniim": "Melón Cantaloupe # 45 - Primera",
+    "producto_local": "Melón Cantaloupe # 15",
+    "calidad_sniim": "Primera",
+    "tipo_match": "similar_base"
+  },
+  {
+    "id_sniim": "513",
+    "producto_sniim": "Melón Cantaloupe # 48 - Primera",
+    "producto_local": "Melón Cantaloupe # 18",
+    "calidad_sniim": "Primera",
+    "tipo_match": "similar_base"
+  },
+  {
+    "id_sniim": "499",
+    "producto_sniim": "Melón Cantaloupe # 9 - Primera",
+    "producto_local": "Melón Cantaloupe # 9",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "516",
+    "producto_sniim": "Melón Cantaloupe sin clasificación - Primera",
+    "producto_local": "Melón Cantaloupe sin clasificación",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "546",
+    "producto_sniim": "Naranja Valencia chica - Primera",
+    "producto_local": "Naranja Valencia chica",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "549",
+    "producto_sniim": "Naranja Valencia grande - Primera",
+    "producto_local": "Naranja Valencia grande",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "551",
+    "producto_sniim": "Naranja Valencia mediana - Primera",
+    "producto_local": "Naranja Valencia mediana",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "560",
+    "producto_sniim": "Nopal - Primera",
+    "producto_local": "Nopal",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "556",
+    "producto_sniim": "Nopal grande - Primera",
+    "producto_local": "Nopal grande",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "740",
+    "producto_sniim": "Papa Alpha - Primera",
+    "producto_local": "Papa Alpha",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "620",
+    "producto_sniim": "Papaya Amarilla - Primera",
+    "producto_local": "Papaya Amarilla",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "609",
+    "producto_sniim": "Papaya Maradol - Primera",
+    "producto_local": "Papaya Maradol",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "623",
+    "producto_sniim": "Papaya Roja - Primera",
+    "producto_local": "Papaya Roja",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "771",
+    "producto_sniim": "Pepino - Primera",
+    "producto_local": "Pepino",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "630",
+    "producto_sniim": "Pera Ángel - Primera",
+    "producto_local": "Pera Ángel",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "645",
+    "producto_sniim": "Pera Asiática - Primera",
+    "producto_local": "Pera Asiática",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "632",
+    "producto_sniim": "Pera Bartlett # 135 - Primera",
+    "producto_local": "Pera Bartlett # 135",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "634",
+    "producto_sniim": "Pera D´anjou # 100 - Primera",
+    "producto_local": "Pera D´anjou # 100",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "639",
+    "producto_sniim": "Pera Mantequilla - Primera",
+    "producto_local": "Pera Mantequilla",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "640",
+    "producto_sniim": "Pera Paraíso - Primera",
+    "producto_local": "Pera Paraíso",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "635",
+    "producto_sniim": "Perejil - Primera",
+    "producto_local": "Perejil",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "646",
+    "producto_sniim": "Piña chica - Primera",
+    "producto_local": "Piña chica",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "648",
+    "producto_sniim": "Piña grande - Primera",
+    "producto_local": "Piña grande",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "651",
+    "producto_sniim": "Piña mediana - Primera",
+    "producto_local": "Piña mediana",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "663",
+    "producto_sniim": "Plátano Chiapas - Primera",
+    "producto_local": "Plátano Chiapas",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "665",
+    "producto_sniim": "Plátano Chiapas calidad exportación - Primera",
+    "producto_local": "Plátano Chiapas calidad exportación",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "666",
+    "producto_sniim": "Plátano Dominico - Primera",
+    "producto_local": "Plátano Dominico",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "723",
+    "producto_sniim": "Plátano Macho - Primera",
+    "producto_local": "Plátano Macho",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "732",
+    "producto_sniim": "Plátano Tabasco - Primera",
+    "producto_local": "Plátano Tabasco",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "736",
+    "producto_sniim": "Plátano Veracruz - Primera",
+    "producto_local": "Plátano Veracruz",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "799",
+    "producto_sniim": "Sandía Rayada - Primera",
+    "producto_local": "Sandía Rayada",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "836",
+    "producto_sniim": "Tomate Bola - Primera",
+    "producto_local": "Tomate Bola",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "839",
+    "producto_sniim": "Tomate Saladette - Primera",
+    "producto_local": "Tomate Saladette",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "842",
+    "producto_sniim": "Tomate Verde - Primera",
+    "producto_local": "Tomate Verde",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "851",
+    "producto_sniim": "Uva Blanca - Primera",
+    "producto_local": "Uva Blanca",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "857",
+    "producto_sniim": "Uva Flame - Primera",
+    "producto_local": "Uva Flame",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "858",
+    "producto_sniim": "Uva Globo - Primera",
+    "producto_local": "Uva Globo",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "869",
+    "producto_sniim": "Uva sin semilla - Primera",
+    "producto_local": "Uva sin semilla",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "872",
+    "producto_sniim": "Uva Thompson - Primera",
+    "producto_local": "Uva Thompson",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "878",
+    "producto_sniim": "Zanahoria leña - Primera",
+    "producto_local": "Zanahoria leña",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  },
+  {
+    "id_sniim": "880",
+    "producto_sniim": "Zanahoria mediana - Primera",
+    "producto_local": "Zanahoria mediana",
+    "calidad_sniim": "Primera",
+    "tipo_match": "exacto_base"
+  }
+]
