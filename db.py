@@ -1,0 +1,359 @@
+import json
+import pandas as pd
+import streamlit as st
+
+
+def get_connection():
+    return st.connection("supabase", type="sql", ttl=3600)
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def cargar_catalogos_siacon():
+    conn = get_connection()
+    try:
+        estados = ["Todos"] + conn.query("SELECT DISTINCT nomestado FROM cat_estado ORDER BY nomestado")["nomestado"].tolist()
+        cultivos = conn.query("SELECT DISTINCT nomcultivo FROM cat_cultivo ORDER BY nomcultivo")["nomcultivo"].tolist()
+        variedades = conn.query("SELECT DISTINCT nomvariedad FROM cat_variedad ORDER BY nomvariedad")["nomvariedad"].tolist()
+        ciclos_db = conn.query("SELECT DISTINCT nomciclo FROM cat_ciclo ORDER BY nomciclo")["nomciclo"].tolist()
+        modalidades_db = conn.query("SELECT DISTINCT nommodalidad FROM cat_modalidad ORDER BY nommodalidad")["nommodalidad"].tolist()
+
+        df_cv = conn.query("""
+            SELECT DISTINCT c.nomcultivo, v.nomvariedad
+            FROM cat_cultivo c
+            JOIN cat_variedad v ON c.idcultivo = v.idcultivo
+            WHERE v.nomvariedad IS NOT NULL AND TRIM(v.nomvariedad) <> ''
+            ORDER BY c.nomcultivo, v.nomvariedad
+        """)
+        mapa_cv = {}
+        if not df_cv.empty:
+            for cult, grp in df_cv.groupby("nomcultivo"):
+                mapa_cv[cult] = sorted(grp["nomvariedad"].dropna().unique().tolist())
+
+        return estados, cultivos, variedades, ciclos_db, modalidades_db, mapa_cv
+    except Exception:
+        return (
+            ["Todos", "Sinaloa", "Sonora", "Michoacán", "Jalisco", "Zacatecas"],
+            ["Maíz grano", "Frijol", "Sorgo grano", "Trigo grano"],
+            ["Blanco", "Amarillo", "Negro", "Pinto"],
+            ["Otoño-Invierno", "Primavera-Verano", "Perennes"],
+            ["Riego", "Temporal"],
+            {
+                "Maíz grano": ["Amarillo", "Blanco"],
+                "Frijol": ["Negro", "Pinto"],
+                "Sorgo grano": ["Sin clasificar"],
+                "Trigo grano": ["Cristalino", "Panificable"],
+            },
+        )
+
+
+@st.cache_data(show_spinner=False)
+def cargar_mapas_geojson():
+    def procesar_geojson(geojson_data):
+        for i, feature in enumerate(geojson_data.get("features", [])):
+            feature["id"] = str(i)
+            geom = feature.get("geometry")
+            if not geom:
+                continue
+            g_type = geom.get("type")
+            coords = geom.get("coordinates", [])
+            if g_type == "Polygon":
+                geom["coordinates"] = [anillo[::-1] for anillo in coords]
+            elif g_type == "MultiPolygon":
+                geom["coordinates"] = [[anillo[::-1] for anillo in poli] for poli in coords]
+        return geojson_data
+
+    try:
+        with open("geo_estados.json", "r", encoding="utf-8") as f:
+            geo_estados = procesar_geojson(json.load(f))
+        with open("geo_municipios.json", "r", encoding="utf-8") as f:
+            geo_municipios = procesar_geojson(json.load(f))
+        return geo_estados, geo_municipios
+    except Exception as e:
+        st.error(f"Error técnico detallado cargando GeoJSON: {e}")
+        return None, None
+
+
+def clausula_grupo_cultivos(grupo_sel: str) -> str:
+    """Devuelve la condición SQL para filtrar cultivos según su clasificación productiva."""
+    if not grupo_sel or grupo_sel == "Todos":
+        return ""
+
+    cond_no_tonelada = (
+        "("
+        "COALESCE(u.nomunidad, '') ILIKE '%planta%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%gruesa%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%manojo%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%m2%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%m²%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%metro%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%pieza%' OR "
+        "COALESCE(u.nomunidad, '') ILIKE '%docena%'"
+        ")"
+    )
+    cond_vivero_semilla = (
+        "("
+        "COALESCE(c.nomcultivo, '') ILIKE '%semilla%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%vivero%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%planta%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%esqueje%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%almácigo%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%almacigo%'"
+        ")"
+    )
+    cond_ornamental = (
+        "("
+        "COALESCE(c.nomcultivo, '') ILIKE '%flor%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%rosa%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%crisantemo%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%clavel%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%gladiola%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%nochebuena%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%cempasuchil%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%cempasúchil%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%gerbera%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%lilium%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%orquidea%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%orquídea%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%anturio%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%follaje%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%ornamental%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%terciopelo%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%nube%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%alhel%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%azucena%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%tulip%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%ave del para%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%agapando%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%alstroemeria%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%statice%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%margarita%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%pasto%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%arbol de navidad%' OR "
+        "COALESCE(c.nomcultivo, '') ILIKE '%árbol de navidad%'"
+        ")"
+    )
+
+    if grupo_sel == "Alimentación y Agroindustriales":
+        return f" AND NOT ({cond_no_tonelada} OR {cond_vivero_semilla} OR {cond_ornamental})"
+    if grupo_sel == "Alimentación, Agroindustriales y Ornamentales":
+        return f" AND ((NOT ({cond_no_tonelada} OR {cond_vivero_semilla})) OR {cond_ornamental})"
+    if grupo_sel == "Viveros, semillas para siembra y cultivos en m²/plantas/gruesas/manojos":
+        return f" AND ({cond_no_tonelada} OR {cond_vivero_semilla})"
+    return ""
+
+
+def consultar_siacon(
+    anios: tuple[int, int],
+    grupo_cultivos_sel: str,
+    cultivos_seleccionados: list[str],
+    variedades_por_cultivo: dict[str, list[str]],
+    variedades_globales: list[str],
+    estado_input: str,
+    municipio_input: str,
+    ciclos: list[str],
+    modalidades: list[str],
+) -> pd.DataFrame:
+    """
+    Consulta siempre las sumas base (producción, sembrada, cosechada, siniestrada, valor)
+    para garantizar promedios ponderados exactos en cualquier nivel de agregación.
+    """
+    conn = get_connection()
+    query = """
+    SELECT
+        a.anio,
+        COALESCE(c.nomcultivo, 'Sin cultivo') as cultivo,
+        COALESCE(v.nomvariedad, 'Sin variedad') as variedad,
+        COALESCE(e.nomestado, 'Nacional') as estado,
+        COALESCE(m.nommunicipio, 'General') as municipio,
+        SUM(COALESCE(a.volumenproduccion, 0)) as volumenproduccion,
+        SUM(COALESCE(a.sembrada, 0)) as sembrada,
+        SUM(COALESCE(a.cosechada, 0)) as cosechada,
+        SUM(COALESCE(a.siniestrada, 0)) as siniestrada,
+        SUM(COALESCE(a.valorproduccion, 0)) as valorproduccion
+    FROM agro_cierre_municipal a
+    LEFT JOIN cat_cultivo c ON a.idcultivo = c.idcultivo
+    LEFT JOIN cat_estado e ON a.idestado = e.idestado
+    LEFT JOIN cat_municipio m ON a.idestado = m.idestado AND a.idmunicipio = m.idmunicipio
+    LEFT JOIN cat_variedad v ON a.idcultivo = v.idcultivo AND a.idvariedad = v.idvariedad
+    LEFT JOIN cat_ciclo ci ON a.idciclo = ci.idciclo
+    LEFT JOIN cat_modalidad mo ON a.idmodalidad = mo.idmodalidad
+    LEFT JOIN cat_unidadmedida u ON a.idunidadmedida = u.idunidadmedida
+    WHERE a.anio BETWEEN :anio_inicio AND :anio_fin
+    """
+    params = {"anio_inicio": anios[0], "anio_fin": anios[1]}
+    query += clausula_grupo_cultivos(grupo_cultivos_sel)
+
+    if cultivos_seleccionados:
+        cultivo_or_clauses = []
+        for c_idx, cult in enumerate(cultivos_seleccionados):
+            c_key = f"cult_{c_idx}"
+            params[c_key] = cult
+            cult_cond = f"LOWER(TRIM(c.nomcultivo)) = LOWER(TRIM(:{c_key}))"
+            vars_cult = variedades_por_cultivo.get(cult, [])
+            if vars_cult:
+                var_or_clauses = []
+                for v_idx, var in enumerate(vars_cult):
+                    v_key = f"var_{c_idx}_{v_idx}"
+                    params[v_key] = var
+                    var_or_clauses.append(f"LOWER(TRIM(v.nomvariedad)) = LOWER(TRIM(:{v_key}))")
+                cultivo_or_clauses.append(f"({cult_cond} AND ({' OR '.join(var_or_clauses)}))")
+            else:
+                cultivo_or_clauses.append(f"({cult_cond})")
+        query += f" AND ({' OR '.join(cultivo_or_clauses)})"
+    elif variedades_globales:
+        var_global_clauses = []
+        for v_idx, var in enumerate(variedades_globales):
+            v_key = f"var_g_{v_idx}"
+            params[v_key] = var
+            var_global_clauses.append(f"LOWER(TRIM(v.nomvariedad)) = LOWER(TRIM(:{v_key}))")
+        query += f" AND ({' OR '.join(var_global_clauses)})"
+
+    if estado_input != "Todos" and estado_input.lower() not in ["nacional"]:
+        query += " AND LOWER(TRIM(e.nomestado)) = LOWER(TRIM(:estado))"
+        params["estado"] = estado_input
+
+    if municipio_input and municipio_input.strip():
+        muns_limpios = [m.strip() for m in municipio_input.split(",") if m.strip()]
+        if muns_limpios:
+            mun_clauses = []
+            for m_idx, m_val in enumerate(muns_limpios):
+                m_key = f"municipio_{m_idx}"
+                mun_clauses.append(f"LOWER(TRIM(m.nommunicipio)) = LOWER(TRIM(:{m_key}))")
+                params[m_key] = m_val
+            query += f" AND ({' OR '.join(mun_clauses)})"
+
+    if ciclos:
+        ciclo_conditions = []
+        for idx, cic in enumerate(ciclos):
+            key = f"ciclo_{idx}"
+            ciclo_conditions.append(f"LOWER(TRIM(ci.nomciclo)) = LOWER(TRIM(:{key}))")
+            params[key] = cic
+        query += f" AND ({' OR '.join(ciclo_conditions)})"
+
+    if modalidades:
+        mod_conditions = []
+        for idx, mod in enumerate(modalidades):
+            key = f"mod_{idx}"
+            mod_conditions.append(f"LOWER(TRIM(mo.nommodalidad)) = LOWER(TRIM(:{key}))")
+            params[key] = mod
+        query += f" AND ({' OR '.join(mod_conditions)})"
+
+    query += " GROUP BY a.anio, c.nomcultivo, v.nomvariedad, e.nomestado, m.nommunicipio ORDER BY a.anio"
+    return conn.query(query, params=params)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def cargar_metadata_sniim():
+    """Carga solo catálogos y frescura de datos SNIIM para evitar traer toda la tabla a RAM."""
+    conn = get_connection()
+    try:
+        meta = conn.query("""
+            SELECT MAX(fecha) AS ultima_fecha, COUNT(*) AS total_registros, COUNT(DISTINCT producto) AS total_productos
+            FROM sniim_precios
+        """)
+        prods = conn.query("SELECT DISTINCT producto FROM sniim_precios WHERE producto IS NOT NULL ORDER BY producto")["producto"].tolist()
+        ents = ["Todas"] + conn.query("SELECT DISTINCT entidad FROM sniim_precios WHERE entidad IS NOT NULL ORDER BY entidad")["entidad"].tolist()
+        if not meta.empty and pd.notna(meta["ultima_fecha"].iloc[0]):
+            return {
+                "fuente": "supabase",
+                "ultima_fecha": pd.to_datetime(meta["ultima_fecha"].iloc[0]).date(),
+                "total_registros": int(meta["total_registros"].iloc[0]),
+                "total_productos": int(meta["total_productos"].iloc[0]),
+                "productos": prods,
+                "entidades": ents,
+            }
+    except Exception:
+        pass
+
+    try:
+        df_local = pd.read_csv("sniim_estandarizado.csv", usecols=["fecha", "producto", "entidad"])
+        df_local["fecha"] = pd.to_datetime(df_local["fecha"], errors="coerce")
+        df_local = df_local.dropna(subset=["fecha"])
+        if not df_local.empty:
+            return {
+                "fuente": "csv",
+                "ultima_fecha": df_local["fecha"].max().date(),
+                "total_registros": int(len(df_local)),
+                "total_productos": int(df_local["producto"].nunique()),
+                "productos": sorted(df_local["producto"].dropna().unique().tolist()),
+                "entidades": ["Todas"] + sorted(df_local["entidad"].dropna().unique().tolist()),
+            }
+    except Exception:
+        pass
+
+    return None
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def cargar_unidades_sniim(productos: tuple[str, ...], entidad: str, fuente: str) -> list[str]:
+    if not productos:
+        return []
+    if fuente == "supabase":
+        conn = get_connection()
+        params = {}
+        p_clauses = []
+        for i, p in enumerate(productos):
+            params[f"p_{i}"] = p
+            p_clauses.append(f":p_{i}")
+        q = f"SELECT DISTINCT unidad FROM sniim_precios WHERE producto IN ({', '.join(p_clauses)})"
+        if entidad != "Todas":
+            q += " AND entidad = :entidad"
+            params["entidad"] = entidad
+        q += " ORDER BY unidad"
+        try:
+            res = conn.query(q, params=params)
+            return res["unidad"].dropna().tolist()
+        except Exception:
+            return []
+    else:
+        df_local = pd.read_csv("sniim_estandarizado.csv", usecols=["producto", "entidad", "unidad"])
+        df_local = df_local[df_local["producto"].isin(productos)]
+        if entidad != "Todas":
+            df_local = df_local[df_local["entidad"] == entidad]
+        return sorted(df_local["unidad"].dropna().unique().tolist())
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def consultar_sniim_filtrado(
+    productos: tuple[str, ...],
+    entidad: str,
+    unidad: str,
+    fuente: str,
+) -> pd.DataFrame:
+    """Consulta bajo demanda solo los registros SNIIM filtrados."""
+    if not productos:
+        return pd.DataFrame()
+
+    if fuente == "supabase":
+        conn = get_connection()
+        params = {}
+        p_clauses = []
+        for i, p in enumerate(productos):
+            params[f"p_{i}"] = p
+            p_clauses.append(f":p_{i}")
+        q = f"""
+            SELECT fecha, producto, calidad, unidad, entidad, central_abasto, precio_promedio
+            FROM sniim_precios
+            WHERE producto IN ({', '.join(p_clauses)})
+        """
+        if entidad != "Todas":
+            q += " AND entidad = :entidad"
+            params["entidad"] = entidad
+        if unidad and unidad != "Todas":
+            q += " AND unidad = :unidad"
+            params["unidad"] = unidad
+        q += " ORDER BY fecha"
+        df_s = conn.query(q, params=params)
+    else:
+        df_s = pd.read_csv("sniim_estandarizado.csv")
+        df_s = df_s[df_s["producto"].isin(productos)]
+        if entidad != "Todas":
+            df_s = df_s[df_s["entidad"] == entidad]
+        if unidad and unidad != "Todas":
+            df_s = df_s[df_s["unidad"] == unidad]
+
+    if not df_s.empty:
+        df_s["fecha"] = pd.to_datetime(df_s["fecha"], errors="coerce")
+        df_s["precio_promedio"] = pd.to_numeric(df_s["precio_promedio"], errors="coerce")
+        df_s = df_s.dropna(subset=["fecha", "precio_promedio"])
+    return df_s
