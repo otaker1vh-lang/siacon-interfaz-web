@@ -1992,19 +1992,36 @@ if df_balanza.empty:
     st.info("ℹ️ Configura `BALANZA_PARQUET_URL` en `db.py` (o en Secrets) con la URL pública de Supabase Storage para visualizar la balanza comercial.")
 else:
     anio_min_b, anio_max_b = int(df_balanza["anio"].min()), int(df_balanza["anio"].max())
-    st.caption(
-        f"🌎 Datos de comercio exterior agroalimentario (Capítulos 01–24) | "
-        f"Periodo: **{anio_min_b}–{anio_max_b}** | **{len(df_balanza):,}** registros."
+
+    df_balanza["subsector"] = df_balanza["capitulo"].apply(clasificar_subsector_agro)
+    subsectores_disp = ["Agrícola", "Agroindustrial", "Pecuario y Apícola", "Pesquero"]
+
+    sub_sel = st.multiselect(
+        "🧩 Subsector(es) agroalimentario(s) [elige 1, 2, 3 o los 4]",
+        options=subsectores_disp,
+        default=subsectores_disp,
+        key="balanza_subsectores",
     )
+
+    df_b_sub = df_balanza[df_balanza["subsector"].isin(sub_sel)] if sub_sel else df_balanza
+
+    with st.expander("🔎 Ver qué capítulos y fracciones componen los subsectores seleccionados", expanded=False):
+        comp_df = (
+            df_b_sub.groupby(["subsector", "capitulo_nom"], as_index=False)["fraccion_hs"]
+            .nunique()
+            .rename(columns={"subsector": "Subsector", "capitulo_nom": "Capítulo LIGIE", "fraccion_hs": "Fracciones únicas"})
+            .sort_values(["Subsector", "Capítulo LIGIE"])
+        )
+        st.dataframe(comp_df, use_container_width=True, hide_index=True)
 
     b_c1, b_c2, b_c3, b_c4 = st.columns([0.9, 1.2, 1.7, 1.1])
     with b_c1:
         anios_b = st.slider("📅 Rango de años", anio_min_b, anio_max_b, (anio_min_b, anio_max_b), key="balanza_anios")
     with b_c2:
-        caps_disp = sorted(df_balanza["capitulo_nom"].dropna().unique().tolist())
+        caps_disp = sorted(df_b_sub["capitulo_nom"].dropna().unique().tolist())
         caps_sel = st.multiselect("📦 Capítulo(s) HS2", options=caps_disp, default=[], placeholder="Todos los capítulos...", key="balanza_caps")
     with b_c3:
-        df_b_tmp = df_balanza[df_balanza["capitulo_nom"].isin(caps_sel)] if caps_sel else df_balanza
+        df_b_tmp = df_b_sub[df_b_sub["capitulo_nom"].isin(caps_sel)] if caps_sel else df_b_sub
         fracciones_disp = sorted(df_b_tmp["fraccion_nico"].dropna().unique().tolist())
         fracciones_sel = st.multiselect(
             "🔖 Fracción arancelaria + NICO",
@@ -2014,10 +2031,11 @@ else:
             key="balanza_fracciones_nico",
         )
     with b_c4:
-        paises_disp = sorted(df_balanza["pais_socio"].dropna().unique().tolist())
+        paises_disp = sorted(df_b_sub["pais_socio"].dropna().unique().tolist())
         paises_sel = st.multiselect("🏳️ País(es) socio", options=paises_disp, default=[], placeholder="Todos los países...", key="balanza_paises")
 
-    df_bf = df_balanza[df_balanza["anio"].between(anios_b[0], anios_b[1])].copy()
+    df_bf = df_b_sub[df_b_sub["anio"].between(anios_b[0], anios_b[1])].copy()
+
     if caps_sel:
         df_bf = df_bf[df_bf["capitulo_nom"].isin(caps_sel)]
     if fracciones_sel:

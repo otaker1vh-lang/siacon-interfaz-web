@@ -390,6 +390,16 @@ CAPITULOS_AGRO_NOMBRES = {
     "22": "22 - Bebidas, líquidos alcohólicos y vinagre",
     "23": "23 - Residuos de industrias alimentarias / forrajes",
     "24": "24 - Tabaco y sucedáneos",
+    "29": "29 - Compuestos orgánicos (manitol, sorbitol, glicerol)",
+    "33": "33 - Aceites esenciales",
+    "35": "35 - Materias albuminoideas y almidones",
+    "38": "38 - Productos químicos agroindustriales",
+    "41": "41 - Pieles y cueros en bruto",
+    "43": "43 - Peletería en bruto",
+    "50": "50 - Seda en bruto",
+    "51": "51 - Lana y pelo fino u ordinario",
+    "52": "52 - Algodón sin cardar ni peinar",
+    "53": "53 - Lino y cáñamo en bruto",
 }
 
 
