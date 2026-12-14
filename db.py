@@ -423,4 +423,22 @@ def cargar_balanza_agro() -> pd.DataFrame:
         df_b["flujo"] = df_b["flujo"].astype(str).str.strip()
         df_b["producto"] = df_b["producto"].astype(str).str.strip()
         df_b["pais_socio"] = df_b["pais_socio"].astype(str).str.strip()
+
+        df_b["fraccion_hs"] = df_b["fraccion_hs"].astype(str).str.replace(r"\D", "", regex=True)
+        if "nico" not in df_b.columns:
+            df_b["nico"] = "00"
+        df_b["nico"] = df_b["nico"].astype(str).str.replace(r"\D", "", regex=True).str.zfill(2)
+
+        def _formatear_fraccion_nico(row) -> str:
+            f = row["fraccion_hs"]
+            n = row["nico"]
+            if len(f) == 8:
+                cod = f"{f[:4]}.{f[4:6]}.{f[6:8]}-{n}"
+            elif len(f) == 6:
+                cod = f"{f[:4]}.{f[4:6]}-{n}"
+            else:
+                cod = f"{f}-{n}"
+            return f"{cod} | {row['producto']}"
+
+        df_b["fraccion_nico"] = df_b.apply(_formatear_fraccion_nico, axis=1)
     return df_b

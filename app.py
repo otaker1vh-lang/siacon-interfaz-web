@@ -1996,7 +1996,7 @@ else:
         f"Periodo: **{anio_min_b}–{anio_max_b}** | **{len(df_balanza):,}** registros."
     )
 
-    b_c1, b_c2, b_c3, b_c4 = st.columns([1.0, 1.3, 1.3, 1.1])
+    b_c1, b_c2, b_c3, b_c4 = st.columns([0.9, 1.2, 1.7, 1.1])
     with b_c1:
         anios_b = st.slider("📅 Rango de años", anio_min_b, anio_max_b, (anio_min_b, anio_max_b), key="balanza_anios")
     with b_c2:
@@ -2004,8 +2004,14 @@ else:
         caps_sel = st.multiselect("📦 Capítulo(s) HS2", options=caps_disp, default=[], placeholder="Todos los capítulos...", key="balanza_caps")
     with b_c3:
         df_b_tmp = df_balanza[df_balanza["capitulo_nom"].isin(caps_sel)] if caps_sel else df_balanza
-        prods_b_disp = sorted(df_b_tmp["producto"].dropna().unique().tolist())
-        prods_b_sel = st.multiselect("🥑 Producto(s) HS4", options=prods_b_disp, default=[], placeholder="Todos los productos...", key="balanza_prods")
+        fracciones_disp = sorted(df_b_tmp["fraccion_nico"].dropna().unique().tolist())
+        fracciones_sel = st.multiselect(
+            "🔖 Fracción arancelaria + NICO",
+            options=fracciones_disp,
+            default=[],
+            placeholder="Escribe fracción, NICO o producto...",
+            key="balanza_fracciones_nico",
+        )
     with b_c4:
         paises_disp = sorted(df_balanza["pais_socio"].dropna().unique().tolist())
         paises_sel = st.multiselect("🏳️ País(es) socio", options=paises_disp, default=[], placeholder="Todos los países...", key="balanza_paises")
@@ -2013,8 +2019,8 @@ else:
     df_bf = df_balanza[df_balanza["anio"].between(anios_b[0], anios_b[1])].copy()
     if caps_sel:
         df_bf = df_bf[df_bf["capitulo_nom"].isin(caps_sel)]
-    if prods_b_sel:
-        df_bf = df_bf[df_bf["producto"].isin(prods_b_sel)]
+    if fracciones_sel:
+        df_bf = df_bf[df_bf["fraccion_nico"].isin(fracciones_sel)]
     if paises_sel:
         df_bf = df_bf[df_bf["pais_socio"].isin(paises_sel)]
 
@@ -2213,7 +2219,7 @@ else:
 
             st.markdown("#### 📥 Descargar Datos Filtrados de Balanza")
             dc1, dc2 = st.columns(2)
-            df_b_exp = df_bf[["anio", "flujo", "capitulo_nom", "fraccion_hs", "producto", "pais_socio", "valor_usd"]].copy()
+            df_b_exp = df_bf[["anio", "flujo", "capitulo_nom", "fraccion_hs", "nico", "producto", "pais_socio", "valor_usd"]].copy()
             with dc1:
                 st.download_button(
                     "⬇️ Descargar Balanza (CSV)",
