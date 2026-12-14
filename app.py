@@ -16,6 +16,7 @@ from analytics import (
     agregar_siacon,
     calcular_metricas_ponderadas,
     calcular_tmac,
+    clasificar_subsector_agro,
     df_a_excel_bytes,
     pronosticar_holt_amortiguado,
 )
@@ -2046,8 +2047,9 @@ else:
         )
         bk4.metric("📊 Tasa de Cobertura", f"{cobertura:,.1f}%")
 
-        tab_bal_ev, tab_bal_sk, tab_bal_top = st.tabs([
+        tab_bal_ev, tab_bal_analisis, tab_bal_sk, tab_bal_top = st.tabs([
             "📊 Evolución de la Balanza",
+            "📋 Análisis y Comportamiento Ejecutivo",
             "🔀 Flujo Comercial (Sankey)",
             "🌍 Top Socios, Productos y Descarga",
         ])
@@ -2110,6 +2112,101 @@ else:
                 height=460,
             )
             st.plotly_chart(fig_bal, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="balanza_evolucion")
+
+        with tab_bal_analisis:
+            anio_act = int(df_bf["anio"].max())
+            anio_ant = anio_act - 1
+            df_act = df_bf[df_bf["anio"] == anio_act].copy()
+            df_ant = df_bf[df_bf["anio"] == anio_ant].copy()
+
+            df_act["subsector"] = df_act["capitulo"].apply(clasificar_subsector_agro)
+            exp_act = float(df_act.loc[df_act["flujo"].str.lower().str.contains("export"), "valor_usd"].sum()) / 1e6
+            imp_act = float(df_act.loc[df_act["flujo"].str.lower().str.contains("import"), "valor_usd"].sum()) / 1e6
+            saldo_act = exp_act - imp_act
+
+            texto_comp = ""
+            if not df_ant.empty:
+                exp_ant = float(df_ant.loc[df_ant["flujo"].str.lower().str.contains("export"), "valor_usd"].sum()) / 1e6
+                imp_ant = float(df_ant.loc[df_ant["flujo"].str.lower().str.contains("import"), "valor_usd"].sum()) / 1e6
+                saldo_ant = exp_ant - imp_ant
+                dif_saldo = saldo_act - saldo_ant
+                pct_exp = ((exp_act - exp_ant) / exp_ant * 100) if exp_ant else 0.0
+                pct_imp = ((imp_act - imp_ant) / imp_ant * 100) if imp_ant else 0.0
+                texto_comp = (
+                    f" Respecto a <strong>{anio_ant}</strong>, el saldo varió en <strong>${dif_saldo:+,.1f} MDD</strong>, "
+                    f"con exportaciones cambiando <strong>{pct_exp:+.1f}%</strong> e importaciones <strong>{pct_imp:+.1f}%</strong>."
+                )
+
+            tipo_saldo = "superávit" if saldo_act >= 0 else "déficit"
+            st.markdown(
+                f"""
+                <div class="analisis-box">
+                    <strong>Análisis Ejecutivo de la Balanza Comercial Agroalimentaria ({anio_act})</strong><br><br>
+                    En <strong>{anio_act}</strong>, la Balanza Comercial Agroalimentaria registró un
+                    <strong>{tipo_saldo} de ${abs(saldo_act):,.1f} MDD</strong>, derivado de
+                    <strong>${exp_act:,.1f} MDD</strong> en exportaciones y
+                    <strong>${imp_act:,.1f} MDD</strong> en importaciones (comercio total de
+                    <strong>${exp_act + imp_act:,.1f} MDD</strong>).{texto_comp}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            st.markdown(f"#### 🧩 Comportamiento por Subsector ({anio_act}, MDD)")
+            df_sub = (
+                df_act.assign(
+                    Exportaciones=np.where(df_act["flujo"].str.lower().str.contains("export"), df_act["valor_usd"] / 1e6, 0.0),
+                    Importaciones=np.where(df_act["flujo"].str.lower().str.contains("import"), df_act["valor_usd"] / 1e6, 0.0),
+                )
+                .groupby("subsector", as_index=False)[["Exportaciones", "Importaciones"]]
+                .sum()
+            )
+            df_sub["Saldo"] = df_sub["Exportaciones"] - df_sub["Importaciones"]
+            df_sub["Comercio Total"] = df_sub["Exportaciones"] + df_sub["Importaciones"]
+            df_sub = df_sub.sort_values("Saldo", ascending=False)
+
+            st.dataframe(
+                df_sub.style.format({
+                    "Exportaciones": "${:,.1f}",
+                    "Importaciones": "${:,.1f}",
+                    "Saldo": "${:+,.1f}",
+                    "Comercio Total": "${:,.1f}",
+                }),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+            df_prod_sal = (
+                df_act.assign(
+                    exp_m=np.where(df_act["flujo"].str.lower().str.contains("export"), df_act["valor_usd"] / 1e6, 0.0),
+                    imp_m=np.where(df_act["flujo"].str.lower().str.contains("import"), df_act["valor_usd"] / 1e6, 0.0),
+                )
+                .groupby(["subsector", "producto"], as_index=False)[["exp_m", "imp_m"]]
+                .sum()
+            )
+            df_prod_sal["saldo_m"] = df_prod_sal["exp_m"] - df_prod_sal["imp_m"]
+
+            col_sup, col_def = st.columns(2)
+            with col_sup:
+                st.markdown(f"#### 🟢 Top 8 Productos con Mayor Superávit ({anio_act})")
+                top_sup = df_prod_sal[df_prod_sal["saldo_m"] > 0].sort_values("saldo_m", ascending=False).head(8)
+                st.dataframe(
+                    top_sup[["subsector", "producto", "saldo_m"]].rename(
+                        columns={"subsector": "Subsector", "producto": "Producto", "saldo_m": "Superávit (MDD)"}
+                    ).style.format({"Superávit (MDD)": "${:+,.1f}"}),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            with col_def:
+                st.markdown(f"#### 🔴 Top 8 Productos con Mayor Déficit ({anio_act})")
+                top_def = df_prod_sal[df_prod_sal["saldo_m"] < 0].sort_values("saldo_m", ascending=True).head(8)
+                st.dataframe(
+                    top_def[["subsector", "producto", "saldo_m"]].rename(
+                        columns={"subsector": "Subsector", "producto": "Producto", "saldo_m": "Déficit (MDD)"}
+                    ).style.format({"Déficit (MDD)": "${:+,.1f}"}),
+                    use_container_width=True,
+                    hide_index=True,
+                )
 
         with tab_bal_sk:
             sk_b1, sk_b2 = st.columns([1.2, 1])

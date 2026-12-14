@@ -149,3 +149,15 @@ def df_a_excel_bytes(df_export: pd.DataFrame, nombre_hoja: str = "Datos") -> byt
         return buf.getvalue()
     except ImportError:
         return None
+
+def clasificar_subsector_agro(capitulo: str) -> str:
+    """Agrupa los capítulos HS2 en los 4 subsectores oficiales de los reportes SADER/SIAP."""
+    cap = str(capitulo).zfill(2)
+    if cap in ("06", "07", "08", "09", "10", "12", "13", "14"):
+        return "Agrícola"
+    if cap in ("01", "04", "05"):
+        return "Pecuario y Apícola"
+    if cap in ("03",):
+        return "Pesquero"
+    # Capítulos 02 (carnes procesadas/cortes), 11, 15 a 24
+    return "Agroindustrial"
