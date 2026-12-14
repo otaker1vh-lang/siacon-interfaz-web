@@ -1,7 +1,9 @@
 import json
 import pandas as pd
 import streamlit as st
-
+import io
+import os
+import requests
 
 def get_connection():
     return st.connection("supabase", type="sql", ttl=3600)
@@ -357,3 +359,68 @@ def consultar_sniim_filtrado(
         df_s["precio_promedio"] = pd.to_numeric(df_s["precio_promedio"], errors="coerce")
         df_s = df_s.dropna(subset=["fecha", "precio_promedio"])
     return df_s
+
+BALANZA_PARQUET_URL = os.getenv(
+    "BALANZA_PARQUET_URL",
+    "https://nnvbgnshoogwljnedlch.supabase.co/storage/v1/object/public/agro-datos/comercio_agro_balanza.parquet",
+)
+
+CAPITULOS_AGRO_NOMBRES = {
+    "01": "01 - Animales vivos",
+    "02": "02 - Carne y despojos comestibles",
+    "03": "03 - Pescados, crustáceos y moluscos",
+    "04": "04 - Lácteos, huevos y miel",
+    "05": "05 - Otros productos de origen animal",
+    "06": "06 - Plantas vivas y floricultura",
+    "07": "07 - Hortalizas, plantas, raíces y tubérculos",
+    "08": "08 - Frutas y frutos comestibles",
+    "09": "09 - Café, té, yerba mate y especias",
+    "10": "10 - Cereales",
+    "11": "11 - Productos de la molinería y malta",
+    "12": "12 - Semillas y frutos oleaginosos",
+    "13": "13 - Gomas, resinas y extractos vegetales",
+    "14": "14 - Materias trenzables y otros prod. vegetales",
+    "15": "15 - Grasas y aceites animales o vegetales",
+    "16": "16 - Preparaciones de carne o pescado",
+    "17": "17 - Azúcares y artículos de confitería",
+    "18": "18 - Cacao y sus preparaciones",
+    "19": "19 - Preparaciones a base de cereales y harina",
+    "20": "20 - Preparaciones de hortalizas y frutas",
+    "21": "21 - Preparaciones alimenticias diversas",
+    "22": "22 - Bebidas, líquidos alcohólicos y vinagre",
+    "23": "23 - Residuos de industrias alimentarias / forrajes",
+    "24": "24 - Tabaco y sucedáneos",
+}
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def cargar_balanza_agro() -> pd.DataFrame:
+    """Descarga el archivo Parquet desde Supabase Storage (o local) y lo carga en memoria."""
+    url = BALANZA_PARQUET_URL
+    try:
+        if "BALANZA_PARQUET_URL" in st.secrets:
+            url = st.secrets["BALANZA_PARQUET_URL"]
+    except Exception:
+        pass
+
+    df_b = pd.DataFrame()
+    if url and "TU-PROYECTO" not in url:
+        try:
+            resp = requests.get(url, timeout=60)
+            resp.raise_for_status()
+            df_b = pd.read_parquet(io.BytesIO(resp.content))
+        except Exception:
+            pass
+
+    if df_b.empty and os.path.exists("data/comercio_agro_balanza.parquet"):
+        df_b = pd.read_parquet("data/comercio_agro_balanza.parquet")
+
+    if not df_b.empty:
+        df_b["anio"] = pd.to_numeric(df_b["anio"], errors="coerce").astype("Int64")
+        df_b["valor_usd"] = pd.to_numeric(df_b["valor_usd"], errors="coerce").fillna(0.0)
+        df_b["capitulo"] = df_b["capitulo"].astype(str).str.zfill(2)
+        df_b["capitulo_nom"] = df_b["capitulo"].map(CAPITULOS_AGRO_NOMBRES).fillna(df_b["capitulo"])
+        df_b["flujo"] = df_b["flujo"].astype(str).str.strip()
+        df_b["producto"] = df_b["producto"].astype(str).str.strip()
+        df_b["pais_socio"] = df_b["pais_socio"].astype(str).str.strip()
+    return df_b

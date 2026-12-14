@@ -24,6 +24,7 @@ from db import (
     cargar_mapas_geojson,
     cargar_metadata_sniim,
     cargar_unidades_sniim,
+    cargar_balanza_agro,
     consultar_siacon,
     consultar_sniim_filtrado,
 )
@@ -1977,3 +1978,259 @@ else:
                         st.download_button("⬇️ Descargar Multi-Fecha (Excel)", data=xlsx_mf, file_name="sniim_multifecha.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_sniim_mf_xlsx")
                 else:
                     st.info("Selecciona al menos una fecha en la pestaña Multi-Fecha.")
+
+# =============================================================================
+# 7. SECCIÓN 4: BALANZA COMERCIAL AGROALIMENTARIA (DATAMÉXICO / PARQUET)
+# =============================================================================
+st.markdown("---")
+st.markdown("<h4 style='color: #d4af37 !important;'>4. Balanza Comercial Agroalimentaria (Exportaciones vs. Importaciones)</h4>", unsafe_allow_html=True)
+
+df_balanza = cargar_balanza_agro()
+
+if df_balanza.empty:
+    st.info("ℹ️ Configura `BALANZA_PARQUET_URL` en `db.py` (o en Secrets) con la URL pública de Supabase Storage para visualizar la balanza comercial.")
+else:
+    anio_min_b, anio_max_b = int(df_balanza["anio"].min()), int(df_balanza["anio"].max())
+    st.caption(
+        f"🌎 Datos de comercio exterior agroalimentario (Capítulos 01–24) | "
+        f"Periodo: **{anio_min_b}–{anio_max_b}** | **{len(df_balanza):,}** registros."
+    )
+
+    b_c1, b_c2, b_c3, b_c4 = st.columns([1.0, 1.3, 1.3, 1.1])
+    with b_c1:
+        anios_b = st.slider("📅 Rango de años", anio_min_b, anio_max_b, (anio_min_b, anio_max_b), key="balanza_anios")
+    with b_c2:
+        caps_disp = sorted(df_balanza["capitulo_nom"].dropna().unique().tolist())
+        caps_sel = st.multiselect("📦 Capítulo(s) HS2", options=caps_disp, default=[], placeholder="Todos los capítulos...", key="balanza_caps")
+    with b_c3:
+        df_b_tmp = df_balanza[df_balanza["capitulo_nom"].isin(caps_sel)] if caps_sel else df_balanza
+        prods_b_disp = sorted(df_b_tmp["producto"].dropna().unique().tolist())
+        prods_b_sel = st.multiselect("🥑 Producto(s) HS4", options=prods_b_disp, default=[], placeholder="Todos los productos...", key="balanza_prods")
+    with b_c4:
+        paises_disp = sorted(df_balanza["pais_socio"].dropna().unique().tolist())
+        paises_sel = st.multiselect("🏳️ País(es) socio", options=paises_disp, default=[], placeholder="Todos los países...", key="balanza_paises")
+
+    df_bf = df_balanza[df_balanza["anio"].between(anios_b[0], anios_b[1])].copy()
+    if caps_sel:
+        df_bf = df_bf[df_bf["capitulo_nom"].isin(caps_sel)]
+    if prods_b_sel:
+        df_bf = df_bf[df_bf["producto"].isin(prods_b_sel)]
+    if paises_sel:
+        df_bf = df_bf[df_bf["pais_socio"].isin(paises_sel)]
+
+    if df_bf.empty:
+        st.warning("Sin registros comerciales para esta combinación de filtros.")
+    else:
+        # Normalizar detección de Exportación / Importación
+        es_exp = df_bf["flujo"].str.lower().str.contains("export")
+        es_imp = df_bf["flujo"].str.lower().str.contains("import")
+
+        total_exp = float(df_bf.loc[es_exp, "valor_usd"].sum())
+        total_imp = float(df_bf.loc[es_imp, "valor_usd"].sum())
+        saldo_neto = total_exp - total_imp
+        cobertura = (total_exp / total_imp * 100.0) if total_imp > 0 else 0.0
+
+        bk1, bk2, bk3, bk4 = st.columns(4)
+        bk1.metric("📤 Exportaciones (USD)", f"${total_exp / 1e6:,.1f} M")
+        bk2.metric("📥 Importaciones (USD)", f"${total_imp / 1e6:,.1f} M")
+        bk3.metric(
+            "⚖️ Saldo Comercial (USD)",
+            f"${saldo_neto / 1e6:+,.1f} M",
+            "Superávit" if saldo_neto >= 0 else "Déficit",
+        )
+        bk4.metric("📊 Tasa de Cobertura", f"{cobertura:,.1f}%")
+
+        tab_bal_ev, tab_bal_sk, tab_bal_top = st.tabs([
+            "📊 Evolución de la Balanza",
+            "🔀 Flujo Comercial (Sankey)",
+            "🌍 Top Socios, Productos y Descarga",
+        ])
+
+        with tab_bal_ev:
+            df_anual = (
+                df_bf.assign(
+                    exp_usd=np.where(es_exp, df_bf["valor_usd"], 0.0),
+                    imp_usd=np.where(es_imp, df_bf["valor_usd"], 0.0),
+                )
+                .groupby("anio", as_index=False)[["exp_usd", "imp_usd"]]
+                .sum()
+                .sort_values("anio")
+            )
+            df_anual["saldo_usd"] = df_anual["exp_usd"] - df_anual["imp_usd"]
+
+            fig_bal = go.Figure()
+            fig_bal.add_trace(
+                go.Bar(
+                    x=df_anual["anio"],
+                    y=df_anual["exp_usd"] / 1e6,
+                    name="Exportaciones (M USD)",
+                    marker_color="#22c55e",
+                    hovertemplate="Año %{x}<br>Exportaciones: $%{y:,.2f} M USD<extra></extra>",
+                )
+            )
+            fig_bal.add_trace(
+                go.Bar(
+                    x=df_anual["anio"],
+                    y=-(df_anual["imp_usd"] / 1e6),
+                    name="Importaciones (M USD)",
+                    marker_color="#ef4444",
+                    hovertemplate="Año %{x}<br>Importaciones: $%{customdata:,.2f} M USD<extra></extra>",
+                    customdata=df_anual["imp_usd"] / 1e6,
+                )
+            )
+            fig_bal.add_trace(
+                go.Scatter(
+                    x=df_anual["anio"],
+                    y=df_anual["saldo_usd"] / 1e6,
+                    name="Saldo Comercial (M USD)",
+                    mode="lines+markers",
+                    line=dict(color="#d4af37", width=3),
+                    marker=dict(size=8, color="#facc15", line=dict(width=1.5, color="#0b1325")),
+                    hovertemplate="Año %{x}<br>Saldo: $%{y:+,.2f} M USD<extra></extra>",
+                )
+            )
+            fig_bal.add_hline(y=0, line_color="#64748b", line_width=1)
+            fig_bal.update_layout(
+                template="plotly_dark",
+                barmode="relative",
+                plot_bgcolor="#0b1325",
+                paper_bgcolor="#0b1325",
+                font=dict(color="#ffffff"),
+                hovermode="x unified",
+                xaxis=dict(title="Año", dtick=1, showgrid=False, tickfont=dict(color="#ffffff")),
+                yaxis=dict(title="Millones de USD", showgrid=False, tickfont=dict(color="#ffffff")),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                margin=dict(l=20, r=20, t=35, b=20),
+                height=460,
+            )
+            st.plotly_chart(fig_bal, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="balanza_evolucion")
+
+        with tab_bal_sk:
+            sk_b1, sk_b2 = st.columns([1.2, 1])
+            with sk_b1:
+                flujo_sk_sel = st.selectbox("🔄 Flujo a desglosar", ["Exportaciones", "Importaciones"], key="bal_sk_flujo")
+            with sk_b2:
+                top_n_bal = st.slider("🏆 Top productos y socios", 5, 20, 10, 1, key="bal_sk_top")
+
+            mask_f = es_exp if flujo_sk_sel == "Exportaciones" else es_imp
+            df_bsk = df_bf[mask_f].copy()
+
+            if df_bsk.empty:
+                st.info(f"Sin datos de {flujo_sk_sel.lower()} para el Sankey.")
+            else:
+                top_p = df_bsk.groupby("producto")["valor_usd"].sum().nlargest(top_n_bal).index
+                top_c = df_bsk.groupby("pais_socio")["valor_usd"].sum().nlargest(top_n_bal).index
+                df_bsk = df_bsk[df_bsk["producto"].isin(top_p) & df_bsk["pais_socio"].isin(top_c)]
+
+                links_b = df_bsk.groupby(["producto", "pais_socio"], as_index=False)["valor_usd"].sum()
+                links_b["val_m"] = links_b["valor_usd"] / 1e6
+
+                if flujo_sk_sel == "Exportaciones":
+                    src_col, tgt_col = "producto", "pais_socio"
+                    color_link = "rgba(34, 197, 94, 0.35)"
+                else:
+                    src_col, tgt_col = "pais_socio", "producto"
+                    color_link = "rgba(239, 68, 68, 0.35)"
+
+                nodos_b = list(dict.fromkeys(links_b[src_col].tolist() + links_b[tgt_col].tolist()))
+                idx_b = {n: i for i, n in enumerate(nodos_b)}
+                colores_b = ["#22c55e" if n in set(links_b["producto"]) else "#38bdf8" for n in nodos_b]
+
+                fig_bsk = go.Figure(
+                    data=[
+                        go.Sankey(
+                            arrangement="snap",
+                            node=dict(
+                                pad=14, thickness=18, line=dict(color="#0b1325", width=0.8),
+                                label=nodos_b, color=colores_b,
+                                hovertemplate="%{label}<br>$%{value:,.2f} M USD<extra></extra>",
+                            ),
+                            link=dict(
+                                source=[idx_b[s] for s in links_b[src_col]],
+                                target=[idx_b[t] for t in links_b[tgt_col]],
+                                value=links_b["val_m"].tolist(),
+                                color=color_link,
+                                hovertemplate="%{source.label} → %{target.label}<br>$%{value:,.2f} M USD<extra></extra>",
+                            ),
+                        )
+                    ]
+                )
+                fig_bsk.update_layout(
+                    title=dict(text=f"Flujo de {flujo_sk_sel} ({anios_b[0]}–{anios_b[1]}) — Millones de USD", font=dict(color="#ffffff", size=15)),
+                    font=dict(color="#ffffff", size=12),
+                    paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
+                    margin=dict(l=15, r=15, t=48, b=15), height=520,
+                )
+                st.plotly_chart(fig_bsk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="balanza_sankey")
+
+        with tab_bal_top:
+            tc1, tc2 = st.columns(2)
+            with tc1:
+                st.markdown("#### 🌎 Top 10 Países Socios (M USD)")
+                df_top_paises = (
+                    df_bf.assign(
+                        exp_m=np.where(es_exp, df_bf["valor_usd"] / 1e6, 0.0),
+                        imp_m=np.where(es_imp, df_bf["valor_usd"] / 1e6, 0.0),
+                    )
+                    .groupby("pais_socio", as_index=False)[["exp_m", "imp_m"]]
+                    .sum()
+                )
+                df_top_paises["total_m"] = df_top_paises["exp_m"] + df_top_paises["imp_m"]
+                df_top_paises = df_top_paises.sort_values("total_m", ascending=False).head(10)
+
+                fig_tp = go.Figure()
+                fig_tp.add_trace(go.Bar(y=df_top_paises["pais_socio"], x=df_top_paises["exp_m"], name="Exportaciones", orientation="h", marker_color="#22c55e"))
+                fig_tp.add_trace(go.Bar(y=df_top_paises["pais_socio"], x=df_top_paises["imp_m"], name="Importaciones", orientation="h", marker_color="#ef4444"))
+                fig_tp.update_layout(
+                    template="plotly_dark", barmode="group", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                    font=dict(color="#ffffff"), yaxis=dict(autorange="reversed", title=""), xaxis=dict(title="Millones de USD"),
+                    margin=dict(l=10, r=20, t=20, b=20), height=420,
+                )
+                st.plotly_chart(fig_tp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_top_paises")
+
+            with tc2:
+                st.markdown("#### 🥑 Top 10 Productos HS4 (M USD)")
+                df_top_prods = (
+                    df_bf.assign(
+                        exp_m=np.where(es_exp, df_bf["valor_usd"] / 1e6, 0.0),
+                        imp_m=np.where(es_imp, df_bf["valor_usd"] / 1e6, 0.0),
+                    )
+                    .groupby("producto", as_index=False)[["exp_m", "imp_m"]]
+                    .sum()
+                )
+                df_top_prods["total_m"] = df_top_prods["exp_m"] + df_top_prods["imp_m"]
+                df_top_prods = df_top_prods.sort_values("total_m", ascending=False).head(10)
+
+                fig_tprod = go.Figure()
+                fig_tprod.add_trace(go.Bar(y=df_top_prods["producto"].str.slice(0, 32), x=df_top_prods["exp_m"], name="Exportaciones", orientation="h", marker_color="#22c55e"))
+                fig_tprod.add_trace(go.Bar(y=df_top_prods["producto"].str.slice(0, 32), x=df_top_prods["imp_m"], name="Importaciones", orientation="h", marker_color="#ef4444"))
+                fig_tprod.update_layout(
+                    template="plotly_dark", barmode="group", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                    font=dict(color="#ffffff"), yaxis=dict(autorange="reversed", title=""), xaxis=dict(title="Millones de USD"),
+                    margin=dict(l=10, r=20, t=20, b=20), height=420,
+                )
+                st.plotly_chart(fig_tprod, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_top_prods")
+
+            st.markdown("#### 📥 Descargar Datos Filtrados de Balanza")
+            dc1, dc2 = st.columns(2)
+            df_b_exp = df_bf[["anio", "flujo", "capitulo_nom", "fraccion_hs", "producto", "pais_socio", "valor_usd"]].copy()
+            with dc1:
+                st.download_button(
+                    "⬇️ Descargar Balanza (CSV)",
+                    data=df_b_exp.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"balanza_agro_{anios_b[0]}_{anios_b[1]}.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                    key="dl_bal_csv",
+                )
+            with dc2:
+                xlsx_bal = df_a_excel_bytes(df_b_exp, "Balanza_Agro")
+                if xlsx_bal:
+                    st.download_button(
+                        "⬇️ Descargar Balanza (Excel)",
+                        data=xlsx_bal,
+                        file_name=f"balanza_agro_{anios_b[0]}_{anios_b[1]}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True,
+                        key="dl_bal_xlsx",
+                    )
