@@ -116,6 +116,46 @@ st.markdown("""
     }
     .alerta-critica-box strong { color: #ffffff !important; }
 
+    .cruce-siacon-box {
+        background-color: #0f2942;
+        border: 1px solid #1e4976;
+        border-left: 5px solid #38bdf8;
+        color: #e0f2fe !important;
+        padding: 14px 18px;
+        border-radius: 8px;
+        margin-top: 8px;
+        margin-bottom: 12px;
+        font-size: 14px;
+        line-height: 1.5;
+    }
+    .cruce-siacon-box strong { color: #ffffff !important; }
+
+    .alerta-estable-box {
+        background-color: #0f2e22;
+        border: 1px solid #1b4d38;
+        border-left: 5px solid #22c55e;
+        color: #dcfce7 !important;
+        padding: 14px 18px;
+        border-radius: 8px;
+        margin-bottom: 14px;
+        font-size: 14px;
+        line-height: 1.5;
+    }
+    .alerta-estable-box strong { color: #ffffff !important; }
+
+    .alerta-preventiva-box {
+        background-color: #2e2410;
+        border: 1px solid #5c4516;
+        border-left: 5px solid #f59e0b;
+        color: #fef3c7 !important;
+        padding: 14px 18px;
+        border-radius: 8px;
+        margin-bottom: 14px;
+        font-size: 14px;
+        line-height: 1.5;
+    }
+    .alerta-preventiva-box strong { color: #ffffff !important; }
+
     @media (max-width: 768px) {
         .block-container {
             padding-top: 1.2rem !important;
@@ -1509,13 +1549,55 @@ else:
         ])
 
         with tab_pron:
-            pr_c1, pr_c2 = st.columns([1, 1])
-            with pr_c1:
-                dias_pronostico = st.slider("🔮 Horizonte de pronóstico (días futuros)", 3, 30, 10, 1, key="sniim_dias_pronostico")
-            with pr_c2:
-                ventana_tend = st.slider("📐 Ventana de calibración Holt (últimas obs.)", 10, 60, 21, 1, key="sniim_ventana_tend")
+            serie_completa = (
+                df_sn.groupby("fecha", as_index=False)["precio_promedio"]
+                .mean()
+                .sort_values("fecha")
+                .reset_index(drop=True)
+            )
+            fecha_min_hist = serie_completa["fecha"].min()
+            fecha_max_hist = serie_completa["fecha"].max()
+            total_dias_disp = max(1, int((fecha_max_hist - fecha_min_hist).days) + 1)
 
-            serie_diaria = df_sn.groupby("fecha", as_index=False)["precio_promedio"].mean().sort_values("fecha").reset_index(drop=True)
+            pr_c1, pr_c2, pr_c3 = st.columns([1.2, 1, 1])
+            with pr_c1:
+                min_dias_slider = min(7, total_dias_disp)
+                if total_dias_disp > min_dias_slider:
+                    dias_hist_sel = st.slider(
+                        "📆 Días de histórico a mostrar",
+                        min_value=min_dias_slider,
+                        max_value=total_dias_disp,
+                        value=total_dias_disp,
+                        step=1,
+                        key="sniim_dias_historico",
+                    )
+                else:
+                    dias_hist_sel = total_dias_disp
+                    st.caption(f"📆 Histórico disponible: {total_dias_disp} día(s)")
+            with pr_c2:
+                dias_pronostico = st.slider(
+                    "🔮 Horizonte de pronóstico (días futuros)",
+                    3, 30, 10, 1,
+                    key="sniim_dias_pronostico",
+                )
+            with pr_c3:
+                ventana_tend = st.slider(
+                    "📐 Ventana de calibración Holt (últimas obs.)",
+                    10, 60, 21, 1,
+                    key="sniim_ventana_tend",
+                )
+
+            fecha_corte = fecha_max_hist - pd.Timedelta(days=dias_hist_sel - 1)
+            serie_diaria = serie_completa[serie_completa["fecha"] >= fecha_corte].copy().reset_index(drop=True)
+            if serie_diaria.empty:
+                serie_diaria = serie_completa.copy()
+
+            st.caption(
+                f"🗓️ Periodo graficado: **{serie_diaria['fecha'].min().strftime('%Y-%m-%d')}** "
+                f"al **{serie_diaria['fecha'].max().strftime('%Y-%m-%d')}** "
+                f"({len(serie_diaria)} observaciones)."
+            )
+
             serie_diaria["media_movil_8"] = serie_diaria["precio_promedio"].rolling(window=8, min_periods=1).mean()
             media_hist = float(serie_diaria["precio_promedio"].mean())
             piso_critico = media_hist * (1.0 - umbral_caida_pct / 100.0)
@@ -1536,27 +1618,79 @@ else:
             k3.metric(f"Pronóstico Holt (+{dias_pronostico} días)", f"${precio_pron_final:,.2f}", f"{(precio_pron_final - precio_actual):+.2f}")
             k4.metric("Tendencia amortiguada", f"{pendiente:+.2f} $/día")
 
-            # Cruce SIACON + SNIIM: Margen de comercialización si la unidad es por kilogramo
+            # Cruce SIACON + SNIIM con alto contraste
             if pmr_siacon_referencia and ("kilo" in unidad_sel_sniim.lower() or "kg" in unidad_sel_sniim.lower()):
                 pmr_kg = pmr_siacon_referencia["pmr_kg"]
                 brecha_abs = precio_actual - pmr_kg
                 brecha_pct = (brecha_abs / pmr_kg * 100.0) if pmr_kg > 0 else 0.0
-                st.info(
-                    f"🔄 **Cruce SIACON vs. SNIIM (Margen de comercialización):** "
-                    f"PMR productor ({pmr_siacon_referencia['anio']}): **${pmr_kg:,.2f}/kg** vs. "
-                    f"Mayoreo SNIIM actual: **${precio_actual:,.2f}/kg** → Brecha: **${brecha_abs:+,.2f}/kg ({brecha_pct:+.1f}%)**."
+                st.markdown(
+                    f"""
+                    <div class="cruce-siacon-box">
+                        🔄 <strong>Cruce SIACON vs. SNIIM (Margen de comercialización):</strong>
+                        PMR productor ({pmr_siacon_referencia['anio']}): <strong>${pmr_kg:,.2f}/kg</strong> vs.
+                        Mayoreo SNIIM actual: <strong>${precio_actual:,.2f}/kg</strong>
+                        → Brecha: <strong>${brecha_abs:+,.2f}/kg ({brecha_pct:+.1f}%)</strong>.
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
                 )
 
+            # Semáforo de alertas con alto contraste
             if precio_actual <= piso_critico:
-                st.markdown(f'<div class="alerta-critica-box">🟠 <strong>ALERTA CRÍTICA (PRECIO BAJO):</strong> El precio actual (<strong>${precio_actual:,.2f}</strong>) perforó el piso crítico (<strong>${piso_critico:,.2f}</strong>, -{umbral_caida_pct:.0f}% vs media).</div>', unsafe_allow_html=True)
+                st.markdown(
+                    f"""
+                    <div class="alerta-critica-box">
+                        🟠 <strong>ALERTA CRÍTICA (PRECIO BAJO):</strong> El precio actual
+                        (<strong>${precio_actual:,.2f}</strong>) perforó el piso crítico
+                        (<strong>${piso_critico:,.2f}</strong>, -{umbral_caida_pct:.0f}% vs media).
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
             elif precio_actual >= techo_critico:
-                st.markdown(f'<div class="alerta-critica-box">🟠 <strong>ALERTA CRÍTICA (PRECIO ALTO):</strong> El precio actual (<strong>${precio_actual:,.2f}</strong>) superó el techo crítico (<strong>${techo_critico:,.2f}</strong>, +{umbral_alza_pct:.0f}% vs media).</div>', unsafe_allow_html=True)
+                st.markdown(
+                    f"""
+                    <div class="alerta-critica-box">
+                        🟠 <strong>ALERTA CRÍTICA (PRECIO ALTO):</strong> El precio actual
+                        (<strong>${precio_actual:,.2f}</strong>) superó el techo crítico
+                        (<strong>${techo_critico:,.2f}</strong>, +{umbral_alza_pct:.0f}% vs media).
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
             elif pendiente < 0 and precio_pron_final <= piso_critico:
-                st.warning(f"🟡 **ALERTA PREVENTIVA (CAÍDA PROYECTADA):** El modelo Holt proyecta alcanzar **${precio_pron_final:,.2f}** en {dias_pronostico} días (por debajo del piso de ${piso_critico:,.2f}).")
+                st.markdown(
+                    f"""
+                    <div class="alerta-preventiva-box">
+                        🟡 <strong>ALERTA PREVENTIVA (CAÍDA PROYECTADA):</strong> El modelo Holt proyecta alcanzar
+                        <strong>${precio_pron_final:,.2f}</strong> en {dias_pronostico} días
+                        (por debajo del piso de <strong>${piso_critico:,.2f}</strong>).
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
             elif pendiente > 0 and precio_pron_final >= techo_critico:
-                st.warning(f"🟡 **ALERTA PREVENTIVA (ALZA PROYECTADA):** El modelo Holt proyecta alcanzar **${precio_pron_final:,.2f}** en {dias_pronostico} días (por encima del techo de ${techo_critico:,.2f}).")
+                st.markdown(
+                    f"""
+                    <div class="alerta-preventiva-box">
+                        🟡 <strong>ALERTA PREVENTIVA (ALZA PROYECTADA):</strong> El modelo Holt proyecta alcanzar
+                        <strong>${precio_pron_final:,.2f}</strong> en {dias_pronostico} días
+                        (por encima del techo de <strong>${techo_critico:,.2f}</strong>).
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
             else:
-                st.success(f"🟢 **COMERCIALIZACIÓN ESTABLE:** El pronóstico a {dias_pronostico} días (**${precio_pron_final:,.2f}**) se mantiene dentro del rango normal (${piso_critico:,.2f} – ${techo_critico:,.2f}).")
+                st.markdown(
+                    f"""
+                    <div class="alerta-estable-box">
+                        🟢 <strong>COMERCIALIZACIÓN ESTABLE:</strong> El pronóstico a {dias_pronostico} días
+                        (<strong>${precio_pron_final:,.2f}</strong>) se mantiene dentro del rango normal
+                        (<strong>${piso_critico:,.2f} – ${techo_critico:,.2f}</strong>).
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
             fig_precio = go.Figure()
             fig_precio.add_trace(go.Scatter(x=serie_diaria["fecha"], y=serie_diaria["precio_promedio"], name="Precio promedio histórico", mode="lines", line=dict(color="#38bdf8", width=2)))
