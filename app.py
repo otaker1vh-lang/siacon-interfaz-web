@@ -156,6 +156,40 @@ st.markdown("""
     }
     .alerta-preventiva-box strong { color: #ffffff !important; }
 
+    /* Tarjetas KPI (st.metric) con alto contraste en escritorio y móvil */
+    div[data-testid="stMetric"] {
+        background-color: #1e293b !important;
+        border: 1px solid #334155 !important;
+        border-radius: 10px !important;
+        padding: 14px 16px !important;
+    }
+    div[data-testid="stMetricLabel"] p {
+        color: #cbd5e1 !important;
+        font-size: 13px !important;
+        font-weight: 600 !important;
+    }
+    div[data-testid="stMetricValue"] > div {
+        color: #ffffff !important;
+        font-size: 26px !important;
+        font-weight: 700 !important;
+    }
+    div[data-testid="stMetricDelta"] {
+        background-color: #0f172a !important;
+        border: 1px solid #334155 !important;
+        border-radius: 6px !important;
+        padding: 2px 8px !important;
+        margin-top: 6px !important;
+        width: fit-content !important;
+    }
+    div[data-testid="stMetricDelta"] > div {
+        color: #f8fafc !important;
+        font-weight: 600 !important;
+        font-size: 13px !important;
+    }
+    div[data-testid="stMetricDelta"] svg {
+        fill: currentColor !important;
+    }
+
     @media (max-width: 768px) {
         .block-container {
             padding-top: 1.2rem !important;
