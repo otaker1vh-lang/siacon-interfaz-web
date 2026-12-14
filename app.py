@@ -1529,9 +1529,8 @@ else:
         ent_sel_sniim = st.selectbox("📍 Entidad", meta_sniim["entidades"], key="sniim_ent_sel")
     with p_c3:
         unidades_disp = cargar_unidades_sniim(tuple(prod_sel_sniim), ent_sel_sniim, meta_sniim["fuente"])
-        opciones_unidad = unidades_disp if unidades_disp else ["Todas"]
-        idx_kg = next((i for i, u in enumerate(opciones_unidad) if "kilo" in u.lower() or "kg" in u.lower()), 0)
-        unidad_sel_sniim = st.selectbox("⚖️ Unidad de medida", opciones_unidad, index=idx_kg, key="sniim_unidad_sel")
+        opciones_unidad = ["Todas"] + unidades_disp if unidades_disp else ["Todas"]
+        unidad_sel_sniim = st.selectbox("⚖️ Unidad de medida", opciones_unidad, index=0, key="sniim_unidad_sel")
     with p_c4:
         umbral_caida_pct = st.number_input("🔻 Alerta caída (%)", min_value=5.0, max_value=60.0, value=15.0, step=1.0, key="sniim_umbral_caida")
     with p_c5:
