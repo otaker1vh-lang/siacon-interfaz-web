@@ -78,6 +78,10 @@ def estandarizar_balanza(df_raw: pd.DataFrame, nivel_hs: str = "HS4") -> pd.Data
     n_digitos = 4 if nivel_hs == "HS4" else (6 if nivel_hs == "HS6" else 2)
     df["fraccion_hs"] = hs_raw.str[-n_digitos:].str.zfill(n_digitos)
     df["capitulo"] = df["fraccion_hs"].str[:2]
+    if "nico" in df_raw.columns:
+        df["nico"] = df_raw["nico"].astype(str).str.strip().str.zfill(2)
+    else:
+        df["nico"] = "00"
 
     df["producto"] = df_raw.get(col_hs_nom, "Sin especificar").astype(str).str.strip()
     df["pais_socio"] = df_raw.get("Country", "Sin especificar").astype(str).str.strip()
@@ -88,10 +92,10 @@ def estandarizar_balanza(df_raw: pd.DataFrame, nivel_hs: str = "HS4") -> pd.Data
 
     # Agrupar por si hubo duplicados de país/fracción y optimizar memoria con categorías
     df = (
-        df.groupby(["anio", "flujo", "capitulo", "fraccion_hs", "producto", "pais_socio"], as_index=False)["valor_usd"]
+        df.groupby(["anio", "flujo", "capitulo", "fraccion_hs", "producto", "pais_socio", "nico"], as_index=False)["valor_usd"]
         .sum()
     )
-    for col_cat in ["flujo", "capitulo", "fraccion_hs", "producto", "pais_socio"]:
+    for col_cat in ["flujo", "capitulo", "fraccion_hs", "producto", "pais_socio", "nico"]:
         df[col_cat] = df[col_cat].astype("category")
 
     return df
@@ -125,9 +129,9 @@ def main():
     print(f"🚀 Extrayendo Balanza Agroalimentaria (Capítulos 01–24) de {ANIO_INICIO} a {ANIO_FIN}...")
     for anio in range(ANIO_INICIO, ANIO_FIN + 1):
         print(f"  → Consultando año {anio}...")
-        df_anio = consultar_anio_datamexico(anio, nivel_hs="HS4")
+        df_anio = consultar_anio_datamexico(anio, nivel_hs="HS6")
         if not df_anio.empty:
-            df_limpio = estandarizar_balanza(df_anio, nivel_hs="HS4")
+            df_limpio = estandarizar_balanza(df_anio, nivel_hs="HS6")
             frames.append(df_limpio)
             print(f"    ✓ {len(df_limpio):,} registros válidos.")
         else:
