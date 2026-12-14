@@ -5,3 +5,5 @@ plotly>=5.18.0
 psycopg2-binary
 SQLAlchemy
 openpyxl
+duckdb
+pyarrow
