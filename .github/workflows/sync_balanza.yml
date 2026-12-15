@@ -1,9 +1,9 @@
-name: Sincronizar Balanza Agroalimentaria
+name: Sincronizar Balanza Agroalimentaria Mensual
 
 on:
   workflow_dispatch: # Permite ejecutarlo manualmente cuando quieras
   schedule:
-    - cron: "0 6 5 * *" # Se ejecuta automáticamente el día 5 de cada mes a las 06:00 UTC
+    - cron: "0 12 28 * *" # Se ejecuta automáticamente el día 28 de cada mes a las 12:00 UTC
 
 jobs:
   actualizar-balanza:
@@ -21,9 +21,9 @@ jobs:
       - name: Instalar dependencias
         run: pip install pandas requests pyarrow
 
-      - name: Extraer datos y subir Parquet a Supabase Storage
+      - name: Extraer datos mensuales y subir Parquet a Supabase Storage
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
-        run: python actualizar_balanza_agro.py
+        run: python actualizar_balanza_mensual.py
