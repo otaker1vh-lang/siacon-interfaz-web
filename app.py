@@ -28,6 +28,7 @@ from db import (
     cargar_balanza_agro,
     consultar_siacon,
     consultar_sniim_filtrado,
+    cargar_balanza_mensual,
 )
 
 # -----------------------------------------------------------------------------
@@ -2065,12 +2066,13 @@ else:
         )
         bk4.metric("📊 Tasa de Cobertura", f"{cobertura:,.1f}%")
 
-        tab_bal_ev, tab_bal_analisis, tab_bal_sk, tab_bal_top = st.tabs([
-            "📊 Evolución de la Balanza",
-            "📋 Análisis y Comportamiento Ejecutivo",
-            "🔀 Flujo Comercial (Sankey)",
-            "🌍 Top Socios, Productos y Descarga",
-        ])
+        tab_bal_ev, tab_bal_mensual, tab_bal_analisis, tab_bal_sk, tab_bal_top = st.tabs([
+                "📊 Evolución de la Balanza",
+                "📅 Mensual y Acumulado",
+                "📋 Análisis y Comportamiento Ejecutivo",
+                "🔀 Flujo Comercial (Sankey)",
+                "🌍 Top Socios, Productos y Descarga",
+            ])
 
         with tab_bal_ev:
             df_anual = (
@@ -2130,6 +2132,154 @@ else:
                 height=460,
             )
             st.plotly_chart(fig_bal, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="balanza_evolucion")
+        with tab_bal_mensual:
+            df_mensual = cargar_balanza_mensual()
+            if df_mensual.empty:
+                st.info("ℹ️ Ejecuta `actualizar_balanza_mensual.py` para generar y subir `comercio_agro_mensual.parquet` a Supabase Storage.")
+            else:
+                df_mensual["subsector"] = df_mensual["capitulo"].apply(clasificar_subsector_agro)
+                df_mf = df_mensual.copy()
+                if sub_sel:
+                    df_mf = df_mf[df_mf["subsector"].isin(sub_sel)]
+                if caps_sel:
+                    df_mf = df_mf[df_mf["capitulo_nom"].isin(caps_sel)]
+                if paises_sel:
+                    df_mf = df_mf[df_mf["pais_socio"].isin(paises_sel)]
+
+                if df_mf.empty:
+                    st.warning("Sin registros mensuales para los filtros seleccionados.")
+                else:
+                    MESES_NOM = {
+                        1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+                        5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+                        9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
+                    }
+                    anios_m_disp = sorted(df_mf["anio"].dropna().unique().astype(int).tolist())
+                    default_anios_m = anios_m_disp[-3:] if len(anios_m_disp) >= 3 else anios_m_disp
+
+                    es_exp_m = df_mf["flujo"].str.lower().str.contains("export")
+                    es_imp_m = df_mf["flujo"].str.lower().str.contains("import")
+                    df_m_base = df_mf.assign(
+                        exp_m=np.where(es_exp_m, df_mf["valor_usd"] / 1e6, 0.0),
+                        imp_m=np.where(es_imp_m, df_mf["valor_usd"] / 1e6, 0.0),
+                    )
+
+                    modo_vista_m = st.radio(
+                        "📊 Modo de análisis temporal",
+                        ["📆 Por Mes (comparativa entre meses y años)", "📈 Acumulado al Mes (Enero – Mes corte)"],
+                        horizontal=True,
+                        key="bal_modo_mensual",
+                    )
+
+                    if modo_vista_m.startswith("📆"):
+                        mc1, mc2 = st.columns([1.2, 1.4])
+                        with mc1:
+                            anios_m_sel = st.multiselect("📅 Años a comparar", options=anios_m_disp, default=default_anios_m, key="bal_m_anios")
+                        with mc2:
+                            meses_m_sel = st.multiselect(
+                                "🗓️ Meses a incluir (vacío = todos)",
+                                options=list(MESES_NOM.keys()),
+                                default=[],
+                                format_func=lambda m: MESES_NOM[m],
+                                key="bal_m_meses",
+                            )
+
+                        df_pm = df_m_base[df_m_base["anio"].isin(anios_m_sel)].copy()
+                        if meses_m_sel:
+                            df_pm = df_pm[df_pm["mes"].isin(meses_m_sel)]
+
+                        if df_pm.empty:
+                            st.info("Sin datos mensuales para la selección actual.")
+                        else:
+                            df_pm_agg = df_pm.groupby(["anio", "mes"], as_index=False)[["exp_m", "imp_m"]].sum().sort_values(["anio", "mes"])
+                            df_pm_agg["saldo_m"] = df_pm_agg["exp_m"] - df_pm_agg["imp_m"]
+                            df_pm_agg["mes_nom"] = df_pm_agg["mes"].map(MESES_NOM)
+                            df_pm_agg["anio_str"] = df_pm_agg["anio"].astype(str)
+
+                            df_pm_agg = df_pm_agg.sort_values(["mes", "anio"])
+                            df_pm_agg["var_exp_pct"] = df_pm_agg.groupby("mes")["exp_m"].pct_change() * 100.0
+                            df_pm_agg["var_imp_pct"] = df_pm_agg.groupby("mes")["imp_m"].pct_change() * 100.0
+
+                            flujo_graf_m = st.selectbox("🔎 Variable a graficar", ["Exportaciones (MDD)", "Importaciones (MDD)", "Saldo (MDD)"], key="bal_m_var_graf")
+                            col_y_m = {"Exportaciones (MDD)": "exp_m", "Importaciones (MDD)": "imp_m", "Saldo (MDD)": "saldo_m"}[flujo_graf_m]
+
+                            fig_pm = px.line(
+                                df_pm_agg.sort_values(["anio", "mes"]),
+                                x="mes_nom", y=col_y_m, color="anio_str", markers=True,
+                                labels={"mes_nom": "Mes", col_y_m: flujo_graf_m, "anio_str": "Año"},
+                            )
+                            fig_pm.update_layout(
+                                template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                                font=dict(color="#ffffff"), hovermode="x unified",
+                                margin=dict(l=20, r=20, t=35, b=20), height=420,
+                            )
+                            st.plotly_chart(fig_pm, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_mensual_chart")
+
+                            st.dataframe(
+                                df_pm_agg.sort_values(["mes", "anio"])[["mes_nom", "anio", "exp_m", "var_exp_pct", "imp_m", "var_imp_pct", "saldo_m"]]
+                                .rename(columns={
+                                    "mes_nom": "Mes", "anio": "Año", "exp_m": "Exportaciones (MDD)",
+                                    "var_exp_pct": "Var. Exp (%)", "imp_m": "Importaciones (MDD)",
+                                    "var_imp_pct": "Var. Imp (%)", "saldo_m": "Saldo (MDD)",
+                                })
+                                .style.format({
+                                    "Exportaciones (MDD)": "${:,.1f}", "Importaciones (MDD)": "${:,.1f}",
+                                    "Saldo (MDD)": "${:+,.1f}", "Var. Exp (%)": "{:+.1f}%", "Var. Imp (%)": "{:+.1f}%",
+                                }, na_rep="Base"),
+                                use_container_width=True, hide_index=True,
+                            )
+                    else:
+                        ac1, ac2 = st.columns([1.1, 1.5])
+                        with ac1:
+                            mes_corte_ac = st.selectbox(
+                                "📆 Acumulado desde Enero hasta:",
+                                options=list(MESES_NOM.keys()),
+                                index=8,
+                                format_func=lambda m: f"Enero – {MESES_NOM[m]}",
+                                key="bal_ac_mes_corte",
+                            )
+                        with ac2:
+                            anios_ac_sel = st.multiselect("📅 Años a comparar", options=anios_m_disp, default=default_anios_m, key="bal_ac_anios")
+
+                        df_ac = df_m_base[(df_m_base["anio"].isin(anios_ac_sel)) & (df_m_base["mes"] <= mes_corte_ac)].copy()
+                        if df_ac.empty:
+                            st.info("Sin datos acumulados para los años y mes de corte seleccionados.")
+                        else:
+                            df_ac_agg = df_ac.groupby("anio", as_index=False)[["exp_m", "imp_m"]].sum().sort_values("anio")
+                            df_ac_agg["saldo_m"] = df_ac_agg["exp_m"] - df_ac_agg["imp_m"]
+                            df_ac_agg["comercio_m"] = df_ac_agg["exp_m"] + df_ac_agg["imp_m"]
+                            df_ac_agg["var_exp_pct"] = df_ac_agg["exp_m"].pct_change() * 100.0
+                            df_ac_agg["var_imp_pct"] = df_ac_agg["imp_m"].pct_change() * 100.0
+                            df_ac_agg["var_saldo_m"] = df_ac_agg["saldo_m"].diff()
+                            df_ac_agg["Periodo"] = df_ac_agg["anio"].astype(str).map(lambda a: f"Ene–{MESES_NOM[mes_corte_ac][:3]} {a}")
+
+                            fig_ac = go.Figure()
+                            fig_ac.add_trace(go.Bar(x=df_ac_agg["Periodo"], y=df_ac_agg["exp_m"], name="Exportaciones", marker_color="#22c55e", text=df_ac_agg["exp_m"].map(lambda v: f"${v:,.0f}"), textposition="outside"))
+                            fig_ac.add_trace(go.Bar(x=df_ac_agg["Periodo"], y=df_ac_agg["imp_m"], name="Importaciones", marker_color="#ef4444", text=df_ac_agg["imp_m"].map(lambda v: f"${v:,.0f}"), textposition="outside"))
+                            fig_ac.add_trace(go.Bar(x=df_ac_agg["Periodo"], y=df_ac_agg["saldo_m"], name="Saldo", marker_color="#d4af37", text=df_ac_agg["saldo_m"].map(lambda v: f"${v:+,.0f}"), textposition="outside"))
+                            fig_ac.update_layout(
+                                template="plotly_dark", barmode="group", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                                font=dict(color="#ffffff"), yaxis=dict(title="Millones de USD", showgrid=False),
+                                xaxis=dict(title="", showgrid=False), legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                                margin=dict(l=20, r=20, t=40, b=20), height=420,
+                            )
+                            st.plotly_chart(fig_ac, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_acumulado_chart")
+
+                            st.dataframe(
+                                df_ac_agg[["Periodo", "exp_m", "var_exp_pct", "imp_m", "var_imp_pct", "saldo_m", "var_saldo_m", "comercio_m"]]
+                                .rename(columns={
+                                    "exp_m": "Exportaciones (MDD)", "var_exp_pct": "Var. Exp (%)",
+                                    "imp_m": "Importaciones (MDD)", "var_imp_pct": "Var. Imp (%)",
+                                    "saldo_m": "Saldo (MDD)", "var_saldo_m": "Dif. Saldo (MDD)",
+                                    "comercio_m": "Comercio Total (MDD)",
+                                })
+                                .style.format({
+                                    "Exportaciones (MDD)": "${:,.1f}", "Importaciones (MDD)": "${:,.1f}",
+                                    "Saldo (MDD)": "${:+,.1f}", "Dif. Saldo (MDD)": "${:+,.1f}",
+                                    "Comercio Total (MDD)": "${:,.1f}", "Var. Exp (%)": "{:+.1f}%", "Var. Imp (%)": "{:+.1f}%",
+                                }, na_rep="Base"),
+                                use_container_width=True, hide_index=True,
+                            )
 
         with tab_bal_analisis:
             anio_act = int(df_bf["anio"].max())

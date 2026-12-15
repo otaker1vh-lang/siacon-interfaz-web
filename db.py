@@ -452,3 +452,43 @@ def cargar_balanza_agro() -> pd.DataFrame:
 
         df_b["fraccion_nico"] = df_b.apply(_formatear_fraccion_nico, axis=1)
     return df_b
+
+    BALANZA_MENSUAL_PARQUET_URL = os.getenv(
+    "BALANZA_MENSUAL_PARQUET_URL",
+    "https://nnvbgnshoogwljnedlch.supabase.co/storage/v1/object/public/agro-datos/comercio_agro_mensual.parquet",
+)
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def cargar_balanza_mensual() -> pd.DataFrame:
+    """Descarga el archivo Parquet mensual desde Supabase Storage (o local)."""
+    url = BALANZA_MENSUAL_PARQUET_URL
+    try:
+        if "BALANZA_MENSUAL_PARQUET_URL" in st.secrets:
+            url = st.secrets["BALANZA_MENSUAL_PARQUET_URL"]
+    except Exception:
+        pass
+
+    df_m = pd.DataFrame()
+    if url:
+        try:
+            resp = requests.get(url, timeout=60)
+            resp.raise_for_status()
+            df_m = pd.read_parquet(io.BytesIO(resp.content))
+        except Exception:
+            pass
+
+    if df_m.empty and os.path.exists("data/comercio_agro_mensual.parquet"):
+        df_m = pd.read_parquet("data/comercio_agro_mensual.parquet")
+
+    if not df_m.empty:
+        df_m["anio"] = pd.to_numeric(df_m["anio"], errors="coerce").astype("Int64")
+        df_m["mes"] = pd.to_numeric(df_m["mes"], errors="coerce").fillna(12).astype("Int8")
+        df_m["valor_usd"] = pd.to_numeric(df_m["valor_usd"], errors="coerce").fillna(0.0)
+        df_m["capitulo"] = df_m["capitulo"].astype(str).str.zfill(2)
+        df_m["capitulo_nom"] = df_m["capitulo"].map(CAPITULOS_AGRO_NOMBRES).fillna(df_m["capitulo"])
+        df_m["flujo"] = df_m["flujo"].astype(str).str.strip()
+        df_m["producto"] = df_m["producto"].astype(str).str.strip()
+        df_m["pais_socio"] = df_m["pais_socio"].astype(str).str.strip()
+        df_m["fraccion_hs"] = df_m["fraccion_hs"].astype(str).str.replace(r"\D", "", regex=True)
+    return df_m
