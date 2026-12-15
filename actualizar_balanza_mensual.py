@@ -91,10 +91,12 @@ def subir_a_supabase_storage(ruta_archivo: Path) -> None:
 
     url_upload = f"{SUPABASE_URL}/storage/v1/object/{SUPABASE_BUCKET}/{ruta_archivo.name}"
     headers = {
-        "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
+        "apikey": SUPABASE_SERVICE_KEY,
         "Content-Type": "application/octet-stream",
         "x-upsert": "true",
     }
+    if not SUPABASE_SERVICE_KEY.startswith("sb_"):
+        headers["Authorization"] = f"Bearer {SUPABASE_SERVICE_KEY}"
     with open(ruta_archivo, "rb") as f:
         resp = requests.post(url_upload, headers=headers, data=f, timeout=180)
 
