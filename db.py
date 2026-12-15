@@ -453,7 +453,7 @@ def cargar_balanza_agro() -> pd.DataFrame:
         df_b["fraccion_nico"] = df_b.apply(_formatear_fraccion_nico, axis=1)
     return df_b
 
-    BALANZA_MENSUAL_PARQUET_URL = os.getenv(
+BALANZA_MENSUAL_PARQUET_URL = os.getenv(
     "BALANZA_MENSUAL_PARQUET_URL",
     "https://nnvbgnshoogwljnedlch.supabase.co/storage/v1/object/public/agro-datos/comercio_agro_mensual.parquet",
 )
