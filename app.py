@@ -2152,6 +2152,20 @@ else:
                 if paises_sel:
                     df_mf = df_mf[df_mf["pais_socio"].isin(paises_sel)]
 
+                with st.expander("🛠️ Diagnóstico de cruce Anual vs. Mensual", expanded=True):
+                    st.write("**1. Códigos que busca el filtro (`codigos_sel`):**", sorted(codigos_sel) if fracciones_sel else "Sin filtro de fracción")
+                    st.write("**2. Columnas reales del Parquet mensual:**", list(df_mensual.columns))
+                    st.write("**3. Formato en Anual (`df_bf`):**", df_bf[["capitulo", "fraccion_hs", "nico", "cod_fraccion_nico"]].drop_duplicates().head(5))
+                    st.write("**4. Formato en Mensual (`df_mensual`):**", df_mensual[["capitulo", "fraccion_hs", "nico", "cod_fraccion_nico"]].drop_duplicates().head(5))
+                    if fracciones_sel:
+                        prefijo_4 = next(iter(codigos_sel))[:4]
+                        st.write(f"**5. Coincidencias parciales en Mensual que empiezan con `{prefijo_4}`:**")
+                        st.dataframe(
+                            df_mensual[df_mensual["fraccion_hs"].str.startswith(prefijo_4, na=False)][
+                                ["capitulo", "fraccion_hs", "nico", "cod_fraccion_nico", "producto"]
+                            ].drop_duplicates().head(15)
+                        )
+
                 if df_mf.empty:
                     st.warning("Sin registros mensuales para los filtros seleccionados.")
                 else:
