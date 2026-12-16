@@ -235,6 +235,58 @@ st.markdown("""
         div[data-testid="stMetricValue"] { font-size: 20px !important; }
         .js-plotly-plot, .plotly { max-width: 100% !important; overflow-x: auto !important; }
     }
+
+    /* Comentarios y captions con mayor legibilidad */
+    div[data-testid="stCaptionContainer"],
+    .stCaption,
+    small {
+        color: #cbd5e1 !important;
+        font-size: 13px !important;
+        line-height: 1.45 !important;
+    }
+
+    /* Alertas nativas de Streamlit (st.info, st.warning, st.error, st.success) con alto contraste */
+    div[data-testid="stAlert"],
+    div[data-baseweb="notification"] {
+        border-radius: 8px !important;
+        padding: 12px 16px !important;
+        margin-top: 8px !important;
+        margin-bottom: 12px !important;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28) !important;
+    }
+    div[data-testid="stAlert"] p,
+    div[data-testid="stAlert"] div,
+    div[data-testid="stAlert"] span,
+    div[data-baseweb="notification"] p,
+    div[data-baseweb="notification"] div {
+        color: #f8fafc !important;
+        font-size: 14px !important;
+        line-height: 1.5 !important;
+    }
+    div[data-testid="stAlert"]:has(svg[data-testid="stAlertErrorIcon"]),
+    div[data-baseweb="notification"][kind="negative"] {
+        background-color: #2d1219 !important;
+        border: 1px solid #7f1d1d !important;
+        border-left: 5px solid #ef4444 !important;
+    }
+    div[data-testid="stAlert"]:has(svg[data-testid="stAlertWarningIcon"]),
+    div[data-baseweb="notification"][kind="warning"] {
+        background-color: #2b210b !important;
+        border: 1px solid #78350f !important;
+        border-left: 5px solid #f59e0b !important;
+    }
+    div[data-testid="stAlert"]:has(svg[data-testid="stAlertInfoIcon"]),
+    div[data-baseweb="notification"][kind="info"] {
+        background-color: #0d253f !important;
+        border: 1px solid #1e40af !important;
+        border-left: 5px solid #38bdf8 !important;
+    }
+    div[data-testid="stAlert"]:has(svg[data-testid="stAlertSuccessIcon"]),
+    div[data-baseweb="notification"][kind="positive"] {
+        background-color: #0d2b1e !important;
+        border: 1px solid #166534 !important;
+        border-left: 5px solid #22c55e !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -1567,7 +1619,14 @@ else:
     with p_c3:
         unidades_disp = cargar_unidades_sniim(tuple(prod_sel_sniim), ent_sel_sniim, meta_sniim["fuente"])
         opciones_unidad = ["Todas"] + unidades_disp if unidades_disp else ["Todas"]
-        unidad_sel_sniim = st.selectbox("⚖️ Unidad de medida", opciones_unidad, index=0, key="sniim_unidad_sel")
+        idx_unidad_def = 0
+        for i_u, u_nom in enumerate(opciones_unidad):
+            if u_nom.strip().lower() in ("kilogramo", "kg", "kilo"):
+                idx_unidad_def = i_u
+                break
+        if idx_unidad_def == 0 and unidades_disp:
+            idx_unidad_def = 1
+        unidad_sel_sniim = st.selectbox("⚖️ Unidad de medida", opciones_unidad, index=idx_unidad_def, key="sniim_unidad_sel")
     with p_c4:
         umbral_caida_pct = st.number_input("🔻 Alerta caída (%)", min_value=5.0, max_value=60.0, value=15.0, step=1.0, key="sniim_umbral_caida")
     with p_c5:
@@ -1800,9 +1859,15 @@ else:
                     if tipo_vista_sn == "🔀 Diagrama Sankey":
                         if unidad_sel_sniim == "Todas" and df_sk_sn["unidad"].nunique() > 1:
                             unidades_mezcladas = ", ".join(sorted(df_sk_sn["unidad"].dropna().unique().tolist()))
-                            st.warning(
-                                f"⚠️ Estás promediando unidades distintas ({unidades_mezcladas}). "
-                                "Selecciona una unidad específica en **⚖️ Unidad de medida** para evitar mezclar precios por kilogramo con cajas o bultos."
+                            st.markdown(
+                                f"""
+                                <div class="alerta-preventiva-box">
+                                    ⚠️ <strong>Unidades mezcladas en la vista actual:</strong> Se están promediando precios de distintas presentaciones
+                                    (<em>{unidades_mezcladas}</em>). Selecciona una presentación específica en <strong>⚖️ Unidad de medida</strong>
+                                    para evitar mezclar precios por kilogramo con cajas o bultos.
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
                             )
 
                         VARS_COMBINABLES = [
@@ -2555,11 +2620,24 @@ else:
                 )
 
         with tab_bal_sk:
-            sk_b1, sk_b2 = st.columns([1.2, 1])
+            FLUJOS_BALANZA_SANKEY = {
+                "Capítulo → País": ["capitulo_nom", "pais_socio"],
+                "País → Capítulo": ["pais_socio", "capitulo_nom"],
+                "Producto / Fracción → País": ["prod_etiqueta", "pais_socio"],
+                "País → Producto / Fracción": ["pais_socio", "prod_etiqueta"],
+                "Capítulo → Producto / Fracción → País": ["capitulo_nom", "prod_etiqueta", "pais_socio"],
+                "País → Capítulo → Producto / Fracción": ["pais_socio", "capitulo_nom", "prod_etiqueta"],
+                "Subsector → Capítulo → País": ["subsector", "capitulo_nom", "pais_socio"],
+                "País → Subsector → Capítulo": ["pais_socio", "subsector", "capitulo_nom"],
+            }
+
+            sk_b1, sk_b2, sk_b3 = st.columns([1.0, 1.6, 1.1])
             with sk_b1:
                 flujo_sk_sel = st.selectbox("🔄 Flujo a desglosar", ["Exportaciones", "Importaciones"], key="bal_sk_flujo")
             with sk_b2:
-                top_n_bal = st.slider("🏆 Top productos y socios", 5, 20, 10, 1, key="bal_sk_top")
+                orden_bal_sk = st.selectbox("🔀 Orden del flujo", list(FLUJOS_BALANZA_SANKEY.keys()), key="bal_sk_orden")
+            with sk_b3:
+                top_n_bal = st.slider("🏆 Máx. nodos por nivel", 4, 20, 10, 1, key="bal_sk_top")
 
             mask_f = es_exp if flujo_sk_sel == "Exportaciones" else es_imp
             df_bsk = df_bf[mask_f].copy()
@@ -2567,50 +2645,197 @@ else:
             if df_bsk.empty:
                 st.info(f"Sin datos de {flujo_sk_sel.lower()} para el Sankey.")
             else:
-                top_p = df_bsk.groupby("producto")["valor_usd"].sum().nlargest(top_n_bal).index
-                top_c = df_bsk.groupby("pais_socio")["valor_usd"].sum().nlargest(top_n_bal).index
-                df_bsk = df_bsk[df_bsk["producto"].isin(top_p) & df_bsk["pais_socio"].isin(top_c)]
-
-                links_b = df_bsk.groupby(["producto", "pais_socio"], as_index=False)["valor_usd"].sum()
-                links_b["val_m"] = links_b["valor_usd"] / 1e6
-
-                if flujo_sk_sel == "Exportaciones":
-                    src_col, tgt_col = "producto", "pais_socio"
-                    color_link = "rgba(34, 197, 94, 0.35)"
+                if "subsector" not in df_bsk.columns:
+                    df_bsk["subsector"] = df_bsk["capitulo"].apply(clasificar_subsector_agro)
+                if "fraccion_nico" in df_bsk.columns:
+                    df_bsk["prod_etiqueta"] = df_bsk["fraccion_nico"].astype(str)
                 else:
-                    src_col, tgt_col = "pais_socio", "producto"
-                    color_link = "rgba(239, 68, 68, 0.35)"
+                    df_bsk["prod_etiqueta"] = (
+                        df_bsk["fraccion_hs"].astype(str) + "-" + df_bsk["nico"].astype(str) + " | " + df_bsk["producto"].astype(str)
+                    )
 
-                nodos_b = list(dict.fromkeys(links_b[src_col].tolist() + links_b[tgt_col].tolist()))
-                idx_b = {n: i for i, n in enumerate(nodos_b)}
-                colores_b = ["#22c55e" if n in set(links_b["producto"]) else "#38bdf8" for n in nodos_b]
+                dims_bal = FLUJOS_BALANZA_SANKEY[orden_bal_sk]
+                for dim_col in dims_bal:
+                    top_vals = df_bsk.groupby(dim_col)["valor_usd"].sum().nlargest(top_n_bal).index
+                    df_bsk = df_bsk[df_bsk[dim_col].isin(top_vals)].copy()
 
-                fig_bsk = go.Figure(
-                    data=[
-                        go.Sankey(
-                            arrangement="snap",
-                            node=dict(
-                                pad=14, thickness=18, line=dict(color="#0b1325", width=0.8),
-                                label=nodos_b, color=colores_b,
-                                hovertemplate="%{label}<br>$%{value:,.2f} M USD<extra></extra>",
-                            ),
-                            link=dict(
-                                source=[idx_b[s] for s in links_b[src_col]],
-                                target=[idx_b[t] for t in links_b[tgt_col]],
-                                value=links_b["val_m"].tolist(),
-                                color=color_link,
-                                hovertemplate="%{source.label} → %{target.label}<br>$%{value:,.2f} M USD<extra></extra>",
-                            ),
+                pref_bal = {
+                    "subsector": "S",
+                    "capitulo_nom": "C",
+                    "prod_etiqueta": "P",
+                    "pais_socio": "G",
+                }
+                nombres_nivel_bal = {
+                    "S": "Subsector",
+                    "C": "Capítulo HS2",
+                    "P": "Fracción / Producto",
+                    "G": "País socio",
+                }
+                paletas_bal = {
+                    "S": ["#a855f7", "#8b5cf6", "#ec4899", "#06b6d4"],
+                    "C": ["#22c55e", "#10b981", "#84cc16", "#16a34a", "#34d399", "#059669"],
+                    "P": ["#f59e0b", "#eab308", "#fbbf24", "#f97316", "#fb923c", "#d97706"],
+                    "G": ["#38bdf8", "#3b82f6", "#0ea5e9", "#818cf8", "#2dd4bf", "#60a5fa"],
+                }
+
+                for dim_col in dims_bal:
+                    df_bsk[f"n_{dim_col}"] = f"{pref_bal[dim_col]}|" + df_bsk[dim_col].astype(str)
+
+                links_list_b = []
+                for i_b in range(len(dims_bal) - 1):
+                    c_src = f"n_{dims_bal[i_b]}"
+                    c_tgt = f"n_{dims_bal[i_b + 1]}"
+                    agg_b = df_bsk.groupby([c_src, c_tgt], as_index=False)["valor_usd"].sum()
+                    agg_b = agg_b.rename(columns={c_src: "src", c_tgt: "tgt"})
+                    agg_b["val_m"] = agg_b["valor_usd"] / 1e6
+                    links_list_b.append(agg_b)
+
+                links_b = pd.concat(links_list_b, ignore_index=True)
+                links_b = links_b[links_b["val_m"] > 0]
+
+                if links_b.empty:
+                    st.info(f"Sin enlaces suficientes de {flujo_sk_sel.lower()} para construir el Sankey.")
+                else:
+                    nodos_b = list(dict.fromkeys(links_b["src"].tolist() + links_b["tgt"].tolist()))
+                    idx_b = {n: i for i, n in enumerate(nodos_b)}
+                    cnt_b = {k: 0 for k in paletas_bal}
+                    lbl_b_full, col_b, cmap_b = [], [], {}
+
+                    for n in nodos_b:
+                        p_n, e_n = n.split("|", 1)
+                        pal = paletas_bal.get(p_n, ["#64748b"])
+                        hx = pal[cnt_b[p_n] % len(pal)]
+                        cnt_b[p_n] += 1
+                        lbl_b_full.append(e_n)
+                        col_b.append(hx)
+                        cmap_b[n] = hx
+
+                    prefijos_ord_b = [pref_bal[d] for d in dims_bal]
+                    n_cols_b = len(prefijos_ord_b)
+                    tot_src_b = links_b.groupby("src")["val_m"].sum().to_dict()
+                    tot_tgt_b = links_b.groupby("tgt")["val_m"].sum().to_dict()
+                    val_nodo_b = {n: max(tot_src_b.get(n, 0.0), tot_tgt_b.get(n, 0.0)) for n in nodos_b}
+
+                    nodos_por_col_b = {p: [] for p in prefijos_ord_b}
+                    for n in nodos_b:
+                        p_n = n.split("|", 1)[0]
+                        if p_n in nodos_por_col_b:
+                            nodos_por_col_b[p_n].append(n)
+                    for p_n in nodos_por_col_b:
+                        nodos_por_col_b[p_n].sort(key=lambda x: val_nodo_b.get(x, 0.0), reverse=True)
+
+                    # Márgenes amplios a izquierda y derecha para colocar los nombres fuera del diagrama
+                    x_dom_0, x_dom_1, y_dom_0, y_dom_1 = 0.25, 0.75, 0.04, 0.90
+                    node_x_b, node_y_b, node_labels_b_plot, anotaciones_b = [], [], [], []
+
+                    for col_i, pref_col in enumerate(prefijos_ord_b):
+                        x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_b - 1 else col_i / (n_cols_b - 1))
+                        anotaciones_b.append(
+                            dict(
+                                x=x_dom_0 + x_col_rel * (x_dom_1 - x_dom_0),
+                                y=0.97,
+                                xref="paper",
+                                yref="paper",
+                                text=f"<b>{nombres_nivel_bal.get(pref_col, '')}</b>",
+                                showarrow=False,
+                                xanchor="center",
+                                font=dict(color="#d4af37", size=12),
+                            )
                         )
-                    ]
-                )
-                fig_bsk.update_layout(
-                    title=dict(text=f"Flujo de {flujo_sk_sel} ({anios_b[0]}–{anios_b[1]}) — Millones de USD", font=dict(color="#ffffff", size=15)),
-                    font=dict(color="#ffffff", size=12),
-                    paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
-                    margin=dict(l=15, r=15, t=48, b=15), height=520,
-                )
-                st.plotly_chart(fig_bsk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="balanza_sankey")
+
+                    def _acortar_bal(txt: str, max_len: int = 34) -> str:
+                        return txt if len(txt) <= max_len else txt[: max_len - 1] + "…"
+
+                    for n in nodos_b:
+                        pref_n, etiq_n = n.split("|", 1)
+                        col_i = prefijos_ord_b.index(pref_n)
+                        lista_col = nodos_por_col_b[pref_n]
+                        pos_i, n_en_col = lista_col.index(n), len(lista_col)
+                        x_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_b - 1 else col_i / (n_cols_b - 1))
+                        y_rel = 0.5 if n_en_col == 1 else (0.03 + 0.94 * (pos_i / (n_en_col - 1)))
+                        node_x_b.append(x_rel)
+                        node_y_b.append(y_rel)
+                        y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
+
+                        if col_i == 0:
+                            node_labels_b_plot.append("")
+                            anotaciones_b.append(
+                                dict(
+                                    x=x_dom_0 - 0.012,
+                                    y=y_paper,
+                                    xref="paper",
+                                    yref="paper",
+                                    text=_acortar_bal(etiq_n, 34),
+                                    showarrow=False,
+                                    xanchor="right",
+                                    yanchor="middle",
+                                    bgcolor="rgba(11, 19, 37, 0.85)",
+                                    borderpad=2,
+                                    font=dict(color="#ffffff", size=11),
+                                )
+                            )
+                        elif col_i == n_cols_b - 1:
+                            node_labels_b_plot.append("")
+                            anotaciones_b.append(
+                                dict(
+                                    x=x_dom_1 + 0.012,
+                                    y=y_paper,
+                                    xref="paper",
+                                    yref="paper",
+                                    text=_acortar_bal(etiq_n, 34),
+                                    showarrow=False,
+                                    xanchor="left",
+                                    yanchor="middle",
+                                    bgcolor="rgba(11, 19, 37, 0.85)",
+                                    borderpad=2,
+                                    font=dict(color="#ffffff", size=11),
+                                )
+                            )
+                        else:
+                            node_labels_b_plot.append(_acortar_bal(etiq_n, 24))
+
+                    alto_bal_sk = max(520, min(860, max((len(v) for v in nodos_por_col_b.values()), default=6) * 38))
+                    fig_bsk = go.Figure(
+                        data=[
+                            go.Sankey(
+                                arrangement="freeform",
+                                domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
+                                textfont=dict(color="#ffffff", size=11, family="Arial, sans-serif"),
+                                node=dict(
+                                    pad=16,
+                                    thickness=18,
+                                    line=dict(color="#0b1325", width=0.8),
+                                    label=node_labels_b_plot,
+                                    x=node_x_b,
+                                    y=node_y_b,
+                                    color=col_b,
+                                    customdata=lbl_b_full,
+                                    hovertemplate="<b>%{customdata}</b><br>Total: $%{value:,.2f} M USD<extra></extra>",
+                                ),
+                                link=dict(
+                                    source=[idx_b[s] for s in links_b["src"]],
+                                    target=[idx_b[t] for t in links_b["tgt"]],
+                                    value=links_b["val_m"].tolist(),
+                                    color=[hex_to_rgba(cmap_b.get(s, "#22c55e"), 0.36) for s in links_b["src"]],
+                                    hovertemplate="%{source.customdata} → %{target.customdata}<br>$%{value:,.2f} M USD<extra></extra>",
+                                ),
+                            )
+                        ]
+                    )
+                    fig_bsk.update_layout(
+                        title=dict(
+                            text=f"Flujo de {flujo_sk_sel} ({orden_bal_sk}, {anios_b[0]}–{anios_b[1]}) — Millones de USD",
+                            font=dict(color="#ffffff", size=15),
+                        ),
+                        font=dict(color="#ffffff", size=12),
+                        paper_bgcolor="#0b1325",
+                        plot_bgcolor="#0b1325",
+                        annotations=anotaciones_b,
+                        uirevision=f"bal_sk_{flujo_sk_sel}_{orden_bal_sk}_{anios_b[0]}_{anios_b[1]}_{top_n_bal}",
+                        margin=dict(l=15, r=15, t=55, b=15),
+                        height=alto_bal_sk,
+                    )
+                    st.plotly_chart(fig_bsk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="balanza_sankey")
 
         with tab_bal_top:
             tc1, tc2 = st.columns(2)
