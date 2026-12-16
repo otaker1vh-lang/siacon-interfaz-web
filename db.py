@@ -4,6 +4,7 @@ import streamlit as st
 import io
 import os
 import requests
+import numpy as np
 
 def get_connection():
     return st.connection("supabase", type="sql", ttl=3600)
@@ -403,9 +404,46 @@ CAPITULOS_AGRO_NOMBRES = {
 }
 
 
+def _enriquecer_columnas_balanza(df_in: pd.DataFrame) -> pd.DataFrame:
+    """Normaliza columnas y construye código arancelario + NICO para balanza anual y mensual."""
+    if df_in.empty:
+        return df_in
+
+    df_out = df_in.copy()
+    df_out["anio"] = pd.to_numeric(df_out["anio"], errors="coerce").astype("Int64")
+    if "mes" in df_out.columns:
+        df_out["mes"] = pd.to_numeric(df_out["mes"], errors="coerce").fillna(12).astype("Int8")
+    df_out["valor_usd"] = pd.to_numeric(df_out["valor_usd"], errors="coerce").fillna(0.0)
+    df_out["capitulo"] = df_out["capitulo"].astype(str).str.zfill(2)
+    df_out["capitulo_nom"] = df_out["capitulo"].map(CAPITULOS_AGRO_NOMBRES).fillna(df_out["capitulo"])
+    df_out["flujo"] = df_out["flujo"].astype(str).str.strip()
+    df_out["producto"] = df_out["producto"].astype(str).str.strip()
+    df_out["pais_socio"] = df_out["pais_socio"].astype(str).str.strip()
+
+    f_clean = df_out["fraccion_hs"].astype(str).str.replace(r"\D", "", regex=True)
+    df_out["fraccion_hs"] = f_clean
+
+    if "nico" not in df_out.columns:
+        df_out["nico"] = "00"
+    n_clean = df_out["nico"].astype(str).str.replace(r"\D", "", regex=True).str.zfill(2)
+    df_out["nico"] = n_clean
+
+    len_f = f_clean.str.len()
+    cod_8 = f_clean.str[:4] + "." + f_clean.str[4:6] + "." + f_clean.str[6:8] + "-" + n_clean
+    cod_6 = f_clean.str[:4] + "." + f_clean.str[4:6] + "-" + n_clean
+    cod_def = f_clean + "-" + n_clean
+
+    df_out["cod_fraccion_nico"] = pd.Series(
+        np.select([len_f == 8, len_f == 6], [cod_8, cod_6], default=cod_def),
+        index=df_out.index,
+    )
+    df_out["fraccion_nico"] = df_out["cod_fraccion_nico"] + " | " + df_out["producto"]
+    return df_out
+
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def cargar_balanza_agro() -> pd.DataFrame:
-    """Descarga el archivo Parquet desde Supabase Storage (o local) y lo carga en memoria."""
+    """Descarga el archivo Parquet anual desde Supabase Storage (o local) y lo carga en memoria."""
     url = BALANZA_PARQUET_URL
     try:
         if "BALANZA_PARQUET_URL" in st.secrets:
@@ -425,33 +463,8 @@ def cargar_balanza_agro() -> pd.DataFrame:
     if df_b.empty and os.path.exists("data/comercio_agro_balanza.parquet"):
         df_b = pd.read_parquet("data/comercio_agro_balanza.parquet")
 
-    if not df_b.empty:
-        df_b["anio"] = pd.to_numeric(df_b["anio"], errors="coerce").astype("Int64")
-        df_b["valor_usd"] = pd.to_numeric(df_b["valor_usd"], errors="coerce").fillna(0.0)
-        df_b["capitulo"] = df_b["capitulo"].astype(str).str.zfill(2)
-        df_b["capitulo_nom"] = df_b["capitulo"].map(CAPITULOS_AGRO_NOMBRES).fillna(df_b["capitulo"])
-        df_b["flujo"] = df_b["flujo"].astype(str).str.strip()
-        df_b["producto"] = df_b["producto"].astype(str).str.strip()
-        df_b["pais_socio"] = df_b["pais_socio"].astype(str).str.strip()
+    return _enriquecer_columnas_balanza(df_b)
 
-        df_b["fraccion_hs"] = df_b["fraccion_hs"].astype(str).str.replace(r"\D", "", regex=True)
-        if "nico" not in df_b.columns:
-            df_b["nico"] = "00"
-        df_b["nico"] = df_b["nico"].astype(str).str.replace(r"\D", "", regex=True).str.zfill(2)
-
-        def _formatear_fraccion_nico(row) -> str:
-            f = row["fraccion_hs"]
-            n = row["nico"]
-            if len(f) == 8:
-                cod = f"{f[:4]}.{f[4:6]}.{f[6:8]}-{n}"
-            elif len(f) == 6:
-                cod = f"{f[:4]}.{f[4:6]}-{n}"
-            else:
-                cod = f"{f}-{n}"
-            return f"{cod} | {row['producto']}"
-
-        df_b["fraccion_nico"] = df_b.apply(_formatear_fraccion_nico, axis=1)
-    return df_b
 
 BALANZA_MENSUAL_PARQUET_URL = os.getenv(
     "BALANZA_MENSUAL_PARQUET_URL",
@@ -481,14 +494,4 @@ def cargar_balanza_mensual() -> pd.DataFrame:
     if df_m.empty and os.path.exists("data/comercio_agro_mensual.parquet"):
         df_m = pd.read_parquet("data/comercio_agro_mensual.parquet")
 
-    if not df_m.empty:
-        df_m["anio"] = pd.to_numeric(df_m["anio"], errors="coerce").astype("Int64")
-        df_m["mes"] = pd.to_numeric(df_m["mes"], errors="coerce").fillna(12).astype("Int8")
-        df_m["valor_usd"] = pd.to_numeric(df_m["valor_usd"], errors="coerce").fillna(0.0)
-        df_m["capitulo"] = df_m["capitulo"].astype(str).str.zfill(2)
-        df_m["capitulo_nom"] = df_m["capitulo"].map(CAPITULOS_AGRO_NOMBRES).fillna(df_m["capitulo"])
-        df_m["flujo"] = df_m["flujo"].astype(str).str.strip()
-        df_m["producto"] = df_m["producto"].astype(str).str.strip()
-        df_m["pais_socio"] = df_m["pais_socio"].astype(str).str.strip()
-        df_m["fraccion_hs"] = df_m["fraccion_hs"].astype(str).str.replace(r"\D", "", regex=True)
-    return df_m
+    return _enriquecer_columnas_balanza(df_m)

@@ -2143,6 +2143,12 @@ else:
                     df_mf = df_mf[df_mf["subsector"].isin(sub_sel)]
                 if caps_sel:
                     df_mf = df_mf[df_mf["capitulo_nom"].isin(caps_sel)]
+                if fracciones_sel:
+                    codigos_sel = {f.split(" | ", 1)[0].strip() for f in fracciones_sel}
+                    if "cod_fraccion_nico" in df_mf.columns:
+                        df_mf = df_mf[df_mf["cod_fraccion_nico"].isin(codigos_sel)]
+                    elif "fraccion_nico" in df_mf.columns:
+                        df_mf = df_mf[df_mf["fraccion_nico"].isin(fracciones_sel)]
                 if paises_sel:
                     df_mf = df_mf[df_mf["pais_socio"].isin(paises_sel)]
 
@@ -2202,10 +2208,12 @@ else:
 
                             flujo_graf_m = st.selectbox("🔎 Variable a graficar", ["Exportaciones (MDD)", "Importaciones (MDD)", "Saldo (MDD)"], key="bal_m_var_graf")
                             col_y_m = {"Exportaciones (MDD)": "exp_m", "Importaciones (MDD)": "imp_m", "Saldo (MDD)": "saldo_m"}[flujo_graf_m]
+                            orden_meses_graf = [MESES_NOM[m] for m in sorted(df_pm_agg["mes"].unique())]
 
                             fig_pm = px.line(
                                 df_pm_agg.sort_values(["anio", "mes"]),
                                 x="mes_nom", y=col_y_m, color="anio_str", markers=True,
+                                category_orders={"mes_nom": orden_meses_graf},
                                 labels={"mes_nom": "Mes", col_y_m: flujo_graf_m, "anio_str": "Año"},
                             )
                             fig_pm.update_layout(
