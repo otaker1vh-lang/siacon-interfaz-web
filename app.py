@@ -1798,6 +1798,13 @@ else:
                     s4.metric("🏷️ Precios distintos", f"{int(df_sk_sn['precio_promedio'].round(2).nunique())}")
 
                     if tipo_vista_sn == "🔀 Diagrama Sankey":
+                        if unidad_sel_sniim == "Todas" and df_sk_sn["unidad"].nunique() > 1:
+                            unidades_mezcladas = ", ".join(sorted(df_sk_sn["unidad"].dropna().unique().tolist()))
+                            st.warning(
+                                f"⚠️ Estás promediando unidades distintas ({unidades_mezcladas}). "
+                                "Selecciona una unidad específica en **⚖️ Unidad de medida** para evitar mezclar precios por kilogramo con cajas o bultos."
+                            )
+
                         VARS_COMBINABLES = [
                             ("central_abasto", "Central de abasto"),
                             ("precio_entidad", "Precio por entidad"),
@@ -1817,25 +1824,81 @@ else:
                             mostrar_nodo_prom = st.checkbox("➕ Mantener nodo de Promedio final", value=True, key="sniim_mostrar_nodo_prom")
 
                         df_sk_plot = df_sk_sn.copy()
-                        df_sk_plot["precio_prom_fecha"] = df_sk_plot.groupby("fecha_str")["precio_promedio"].transform("mean").map(lambda v: f"Prom. ${v:,.2f}")
+                        niveles_base = list(FLUJOS_SNIIM[orden_sniim_sk])
+
+                        # 1. Aplicar filtro Top N antes de calcular etiquetas de promedio para mantener congruencia
+                        if "central_abasto" in niveles_base and not sel_centrales_nodos:
+                            top_cent_sk = (
+                                df_sk_plot.groupby("central_abasto", as_index=False)["precio_promedio"]
+                                .mean()
+                                .sort_values("precio_promedio", ascending=False)
+                                .head(top_n_sn_sk)
+                            )
+                            df_sk_plot = df_sk_plot[df_sk_plot["central_abasto"].isin(set(top_cent_sk["central_abasto"]))].copy()
+
+                        if "precio_entidad" in niveles_base and not sel_entidades_nodos:
+                            top_ent_sk = (
+                                df_sk_plot.groupby("entidad", as_index=False)["precio_promedio"]
+                                .mean()
+                                .sort_values("precio_promedio", ascending=False)
+                                .head(top_n_sn_sk)
+                            )
+                            df_sk_plot = df_sk_plot[df_sk_plot["entidad"].isin(set(top_ent_sk["entidad"]))].copy()
+
+                        # 2. Calcular promedios sobre el conjunto ya filtrado
+                        prom_plot_global = float(df_sk_plot["precio_promedio"].mean())
+                        df_sk_plot["precio_prom_fecha"] = (
+                            df_sk_plot.groupby("fecha_str")["precio_promedio"]
+                            .transform("mean")
+                            .map(lambda v: f"Prom. ${v:,.2f}")
+                        )
                         prom_ent = df_sk_plot.groupby(["fecha_str", "entidad"])["precio_promedio"].transform("mean")
-                        df_sk_plot["precio_entidad"] = df_sk_plot["entidad"].astype(str) + " ($" + prom_ent.map(lambda v: f"{v:,.2f}") + ")"
+                        df_sk_plot["precio_entidad"] = (
+                            df_sk_plot["entidad"].astype(str) + " ($" + prom_ent.map(lambda v: f"{v:,.2f}") + ")"
+                        )
                         df_sk_plot["precio_central"] = df_sk_plot["precio_promedio"].map(lambda v: f"${v:,.2f}")
-                        df_sk_plot["nodo_promedio"] = f"Promedio final: ${prom_sel:,.2f}"
+                        df_sk_plot["nodo_promedio"] = f"Promedio final: ${prom_plot_global:,.2f}"
 
-                        niveles_sn = list(FLUJOS_SNIIM[orden_sniim_sk]) + (["nodo_promedio"] if mostrar_nodo_prom else [])
-                        for d_lim in niveles_sn:
-                            if d_lim in ("fecha_str", "precio_prom_fecha", "nodo_promedio"):
-                                continue
-                            if (d_lim == "central_abasto" and sel_centrales_nodos) or (d_lim == "precio_entidad" and sel_entidades_nodos):
-                                continue
-                            top_d = df_sk_plot.groupby(d_lim, as_index=False)["precio_promedio"].mean().sort_values("precio_promedio", ascending=False).head(top_n_sn_sk)
-                            df_sk_plot = df_sk_plot[df_sk_plot[d_lim].isin(set(top_d[d_lim].tolist()))].copy()
+                        niveles_sn = niveles_base + (["nodo_promedio"] if mostrar_nodo_prom else [])
+                        if "precio_central" in niveles_sn:
+                            top_pc = (
+                                df_sk_plot.groupby("precio_central", as_index=False)["precio_promedio"]
+                                .mean()
+                                .sort_values("precio_promedio", ascending=False)
+                                .head(top_n_sn_sk)
+                            )
+                            df_sk_plot = df_sk_plot[df_sk_plot["precio_central"].isin(set(top_pc["precio_central"]))].copy()
 
-                        pref_map_sn = {"fecha_str": "F", "precio_prom_fecha": "PM", "central_abasto": "M", "precio_entidad": "PE", "precio_central": "PC", "nodo_promedio": "PF"}
-                        nombres_nivel_sn = {"F": "Fecha", "PM": "Precio promedio", "M": "Central de abasto", "PE": "Precio por entidad", "PC": "Precio por central", "PF": "Promedio final"}
+                        pref_map_sn = {
+                            "fecha_str": "F",
+                            "precio_prom_fecha": "PM",
+                            "central_abasto": "M",
+                            "precio_entidad": "PE",
+                            "precio_central": "PC",
+                            "nodo_promedio": "PF",
+                        }
+                        nombres_nivel_sn = {
+                            "F": "Fecha",
+                            "PM": "Precio promedio",
+                            "M": "Central de abasto",
+                            "PE": "Precio por entidad",
+                            "PC": "Precio por central",
+                            "PF": "Promedio final",
+                        }
+
+                        # 3. Calcular promedio, mínimo, máximo y conteo real por cada nodo
+                        stats_nodo_sn: dict[str, dict] = {}
                         for c_n in niveles_sn:
-                            df_sk_plot[f"n_{c_n}"] = f"{pref_map_sn[c_n]}|" + df_sk_plot[c_n].astype(str)
+                            col_nodo = f"n_{c_n}"
+                            df_sk_plot[col_nodo] = f"{pref_map_sn[c_n]}|" + df_sk_plot[c_n].astype(str)
+                            grp_n = df_sk_plot.groupby(col_nodo)["precio_promedio"].agg(["mean", "min", "max", "count"])
+                            for k_nodo, r_st in grp_n.iterrows():
+                                stats_nodo_sn[k_nodo] = {
+                                    "mean": float(r_st["mean"]),
+                                    "min": float(r_st["min"]),
+                                    "max": float(r_st["max"]),
+                                    "count": int(r_st["count"]),
+                                }
 
                         links_sn = pd.concat(
                             [
@@ -1851,14 +1914,33 @@ else:
                         if not links_sn.empty:
                             nodos_sn = list(dict.fromkeys(links_sn["src"].tolist() + links_sn["tgt"].tolist()))
                             idx_sn = {n: i for i, n in enumerate(nodos_sn)}
-                            pal_sn = {"F": ["#f59e0b", "#fb923c", "#eab308", "#fbbf24"], "PM": ["#22c55e", "#10b981", "#84cc16", "#34d399"], "M": PALETAS_SANKEY["M"], "PE": PALETAS_SANKEY["E"], "PC": ["#38bdf8", "#0ea5e9", "#22d3ee", "#818cf8", "#a78bfa"], "PF": ["#4ade80"]}
+                            pal_sn = {
+                                "F": ["#f59e0b", "#fb923c", "#eab308", "#fbbf24"],
+                                "PM": ["#22c55e", "#10b981", "#84cc16", "#34d399"],
+                                "M": PALETAS_SANKEY["M"],
+                                "PE": PALETAS_SANKEY["E"],
+                                "PC": ["#38bdf8", "#0ea5e9", "#22d3ee", "#818cf8", "#a78bfa"],
+                                "PF": ["#4ade80"],
+                            }
                             cnt_sn = {k: 0 for k in pal_sn}
-                            lbl_sn_full, col_sn, cmap_sn = [], [], {}
+                            lbl_sn_hover, col_sn, cmap_sn = [], [], {}
                             for n in nodos_sn:
                                 p_n, e_n = n.split("|", 1)
                                 hx = pal_sn[p_n][cnt_sn[p_n] % len(pal_sn[p_n])]
                                 cnt_sn[p_n] += 1
-                                lbl_sn_full.append(e_n)
+                                st_n = stats_nodo_sn.get(n, {"mean": 0.0, "min": 0.0, "max": 0.0, "count": 0})
+                                if p_n == "M":
+                                    hover_txt = (
+                                        f"<b>{e_n}</b><br>"
+                                        f"Precio promedio: <b>${st_n['mean']:,.2f}</b><br>"
+                                        f"Rango: ${st_n['min']:,.2f} – ${st_n['max']:,.2f} ({st_n['count']} reg.)"
+                                    )
+                                else:
+                                    hover_txt = (
+                                        f"<b>{e_n}</b><br>"
+                                        f"Promedio del grupo: <b>${st_n['mean']:,.2f}</b> ({st_n['count']} reg.)"
+                                    )
+                                lbl_sn_hover.append(hover_txt)
                                 col_sn.append(hx)
                                 cmap_sn[n] = hx
 
@@ -1876,13 +1958,28 @@ else:
                             for p_n in nodos_por_col_sn:
                                 nodos_por_col_sn[p_n].sort(key=lambda x: val_nodo_sn.get(x, 0.0), reverse=True)
 
-                            x_cols_rel = ([0.001, 0.14] + [0.14 + (0.859 * (i / (n_cols_sn - 2))) for i in range(1, n_cols_sn - 1)]) if n_cols_sn >= 3 else [0.001, 0.999]
+                            x_cols_rel = (
+                                ([0.001, 0.14] + [0.14 + (0.859 * (i / (n_cols_sn - 2))) for i in range(1, n_cols_sn - 1)])
+                                if n_cols_sn >= 3
+                                else [0.001, 0.999]
+                            )
                             x_cols_rel[-1] = 0.999
 
                             x_dom_0, x_dom_1, y_dom_0, y_dom_1 = 0.14, 0.84, 0.03, 0.91
                             node_x_sn, node_y_sn, node_labels_sn_plot, anotaciones_sn = [], [], [], []
                             for col_i, pref_col in enumerate(prefijos_ord_sn):
-                                anotaciones_sn.append(dict(x=x_dom_0 + x_cols_rel[col_i] * (x_dom_1 - x_dom_0), y=0.97, xref="paper", yref="paper", text=f"<b>{nombres_nivel_sn.get(pref_col, '')}</b>", showarrow=False, xanchor="center", font=dict(color="#d4af37", size=12)))
+                                anotaciones_sn.append(
+                                    dict(
+                                        x=x_dom_0 + x_cols_rel[col_i] * (x_dom_1 - x_dom_0),
+                                        y=0.97,
+                                        xref="paper",
+                                        yref="paper",
+                                        text=f"<b>{nombres_nivel_sn.get(pref_col, '')}</b>",
+                                        showarrow=False,
+                                        xanchor="center",
+                                        font=dict(color="#d4af37", size=12),
+                                    )
+                                )
 
                             def _acortar(txt: str, max_len: int = 24) -> str:
                                 return txt if len(txt) <= max_len else txt[: max_len - 1] + "…"
@@ -1893,35 +1990,95 @@ else:
                                 lista_col = nodos_por_col_sn[pref_n]
                                 pos_i, n_en_col = lista_col.index(n), len(lista_col)
                                 x_rel = x_cols_rel[col_i]
-                                y_rel = (0.5 if n_en_col == 1 else (0.38 + 0.24 * (pos_i / (n_en_col - 1)))) if col_i == 0 else (0.5 if n_en_col == 1 else (0.02 + 0.96 * (pos_i / (n_en_col - 1))))
+                                y_rel = (
+                                    (0.5 if n_en_col == 1 else (0.38 + 0.24 * (pos_i / (n_en_col - 1))))
+                                    if col_i == 0
+                                    else (0.5 if n_en_col == 1 else (0.02 + 0.96 * (pos_i / (n_en_col - 1))))
+                                )
                                 node_x_sn.append(x_rel)
                                 node_y_sn.append(y_rel)
                                 y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
+
+                                if pref_n == "M":
+                                    prom_m = stats_nodo_sn.get(n, {}).get("mean", 0.0)
+                                    etiq_mostrar = f"{_acortar(etiq_n, 18)} (${prom_m:,.2f})"
+                                else:
+                                    etiq_mostrar = etiq_n
+
                                 if col_i == 0:
                                     node_labels_sn_plot.append("")
-                                    anotaciones_sn.append(dict(x=x_dom_0 - 0.012, y=y_paper, xref="paper", yref="paper", text=f"<b>{etiq_n}</b>", showarrow=False, xanchor="right", yanchor="middle", bgcolor="rgba(11, 19, 37, 0.85)", borderpad=3, font=dict(color="#fde68a", size=11)))
+                                    anotaciones_sn.append(
+                                        dict(
+                                            x=x_dom_0 - 0.012,
+                                            y=y_paper,
+                                            xref="paper",
+                                            yref="paper",
+                                            text=f"<b>{etiq_n}</b>",
+                                            showarrow=False,
+                                            xanchor="right",
+                                            yanchor="middle",
+                                            bgcolor="rgba(11, 19, 37, 0.85)",
+                                            borderpad=3,
+                                            font=dict(color="#fde68a", size=11),
+                                        )
+                                    )
                                 elif col_i == n_cols_sn - 1:
                                     node_labels_sn_plot.append("")
-                                    anotaciones_sn.append(dict(x=x_dom_1 + 0.012, y=y_paper, xref="paper", yref="paper", text=_acortar(etiq_n, 28), showarrow=False, xanchor="left", yanchor="middle", bgcolor="rgba(11, 19, 37, 0.85)", borderpad=3, font=dict(color="#ffffff", size=11)))
+                                    anotaciones_sn.append(
+                                        dict(
+                                            x=x_dom_1 + 0.012,
+                                            y=y_paper,
+                                            xref="paper",
+                                            yref="paper",
+                                            text=_acortar(etiq_mostrar, 28),
+                                            showarrow=False,
+                                            xanchor="left",
+                                            yanchor="middle",
+                                            bgcolor="rgba(11, 19, 37, 0.85)",
+                                            borderpad=3,
+                                            font=dict(color="#ffffff", size=11),
+                                        )
+                                    )
                                 else:
-                                    node_labels_sn_plot.append(_acortar(etiq_n, 22))
+                                    node_labels_sn_plot.append(_acortar(etiq_mostrar, 26))
 
                             alto_dinamico = max(560, min(880, max((len(v) for v in nodos_por_col_sn.values()), default=6) * 36))
                             fig_sn_sk = go.Figure(
                                 data=[
                                     go.Sankey(
-                                        arrangement="freeform", domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
+                                        arrangement="freeform",
+                                        domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
                                         textfont=dict(color="#ffffff", size=12, family="Arial, sans-serif"),
-                                        node=dict(pad=20, thickness=16, line=dict(color="#0b1325", width=1.0), label=node_labels_sn_plot, x=node_x_sn, y=node_y_sn, color=col_sn, customdata=lbl_sn_full, hovertemplate="%{customdata}<br>Valor: $%{value:,.2f}<extra></extra>"),
-                                        link=dict(source=[idx_sn[s] for s in links_sn["src"]], target=[idx_sn[t] for t in links_sn["tgt"]], value=links_sn["val"].tolist(), color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.28) for s in links_sn["src"]], hovertemplate="%{source.customdata} → %{target.customdata}<br>$%{value:,.2f}<extra></extra>"),
+                                        node=dict(
+                                            pad=20,
+                                            thickness=16,
+                                            line=dict(color="#0b1325", width=1.0),
+                                            label=node_labels_sn_plot,
+                                            x=node_x_sn,
+                                            y=node_y_sn,
+                                            color=col_sn,
+                                            customdata=lbl_sn_hover,
+                                            hovertemplate="%{customdata}<extra></extra>",
+                                        ),
+                                        link=dict(
+                                            source=[idx_sn[s] for s in links_sn["src"]],
+                                            target=[idx_sn[t] for t in links_sn["tgt"]],
+                                            value=links_sn["val"].tolist(),
+                                            color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.28) for s in links_sn["src"]],
+                                            hovertemplate="Tramo promedio: <b>$%{value:,.2f}</b><extra></extra>",
+                                        ),
                                     )
                                 ]
                             )
                             fig_sn_sk.update_layout(
                                 title=dict(text=f"Sankey SNIIM ({unidad_sel_sniim}) — {orden_sniim_sk}", font=dict(color="#ffffff", size=15)),
-                                font=dict(color="#ffffff", size=12), paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
-                                annotations=anotaciones_sn, uirevision=f"sniim_sk_{orden_sniim_sk}_{mostrar_nodo_prom}_{'_'.join(fechas_sel_sn)}",
-                                margin=dict(l=15, r=15, t=55, b=15), height=alto_dinamico,
+                                font=dict(color="#ffffff", size=12),
+                                paper_bgcolor="#0b1325",
+                                plot_bgcolor="#0b1325",
+                                annotations=anotaciones_sn,
+                                uirevision=f"sniim_sk_{orden_sniim_sk}_{mostrar_nodo_prom}_{'_'.join(fechas_sel_sn)}",
+                                margin=dict(l=15, r=15, t=55, b=15),
+                                height=alto_dinamico,
                             )
                             st.plotly_chart(fig_sn_sk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_sankey_multifecha")
 
