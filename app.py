@@ -2040,7 +2040,25 @@ else:
     if caps_sel:
         df_bf = df_bf[df_bf["capitulo_nom"].isin(caps_sel)]
     if fracciones_sel:
-        df_bf = df_bf[df_bf["fraccion_nico"].isin(fracciones_sel)]
+                    pares_sel = []
+                    for item in fracciones_sel:
+                        cod_txt = item.split(" | ", 1)[0].strip()
+                        partes_cod = cod_txt.split("-", 1)
+                        hs_dig = "".join(c for c in partes_cod[0] if c.isdigit())
+                        nico_dig = "".join(c for c in partes_cod[1] if c.isdigit()).zfill(2) if len(partes_cod) > 1 else "00"
+                        if hs_dig:
+                            pares_sel.append((hs_dig, nico_dig))
+
+                    if pares_sel:
+                        mask_frac = pd.Series(False, index=df_mf.index)
+                        tiene_nicos_reales = "nico" in df_mf.columns and (df_mf["nico"] != "00").any()
+                        for hs_dig, nico_dig in pares_sel:
+                            # Coincidencia por prefijo para cruzar partidas HS4 (4 dígitos) con subpartidas HS6 (6 dígitos)
+                            cond_hs = df_mf["fraccion_hs"].str.startswith(hs_dig, na=False)
+                            if nico_dig != "00" and tiene_nicos_reales:
+                                cond_hs = cond_hs & (df_mf["nico"] == nico_dig)
+                            mask_frac = mask_frac | cond_hs
+                        df_mf = df_mf[mask_frac]
     if paises_sel:
         df_bf = df_bf[df_bf["pais_socio"].isin(paises_sel)]
 
@@ -2151,20 +2169,6 @@ else:
                         df_mf = df_mf[df_mf["fraccion_nico"].isin(fracciones_sel)]
                 if paises_sel:
                     df_mf = df_mf[df_mf["pais_socio"].isin(paises_sel)]
-
-                with st.expander("🛠️ Diagnóstico de cruce Anual vs. Mensual", expanded=True):
-                    st.write("**1. Códigos que busca el filtro (`codigos_sel`):**", sorted(codigos_sel) if fracciones_sel else "Sin filtro de fracción")
-                    st.write("**2. Columnas reales del Parquet mensual:**", list(df_mensual.columns))
-                    st.write("**3. Formato en Anual (`df_bf`):**", df_bf[["capitulo", "fraccion_hs", "nico", "cod_fraccion_nico"]].drop_duplicates().head(5))
-                    st.write("**4. Formato en Mensual (`df_mensual`):**", df_mensual[["capitulo", "fraccion_hs", "nico", "cod_fraccion_nico"]].drop_duplicates().head(5))
-                    if fracciones_sel:
-                        prefijo_4 = next(iter(codigos_sel))[:4]
-                        st.write(f"**5. Coincidencias parciales en Mensual que empiezan con `{prefijo_4}`:**")
-                        st.dataframe(
-                            df_mensual[df_mensual["fraccion_hs"].str.startswith(prefijo_4, na=False)][
-                                ["capitulo", "fraccion_hs", "nico", "cod_fraccion_nico", "producto"]
-                            ].drop_duplicates().head(15)
-                        )
 
                 if df_mf.empty:
                     st.warning("Sin registros mensuales para los filtros seleccionados.")
