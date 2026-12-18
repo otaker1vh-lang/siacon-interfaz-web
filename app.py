@@ -19,6 +19,7 @@ from analytics import (
     clasificar_subsector_agro,
     df_a_excel_bytes,
     pronosticar_holt_amortiguado,
+    calcular_avance_mensual_real,
 )
 from db import (
     cargar_catalogos_siacon,
@@ -29,6 +30,7 @@ from db import (
     consultar_siacon,
     consultar_sniim_filtrado,
     cargar_balanza_mensual,
+    cargar_avance_agricola,
 )
 
 # -----------------------------------------------------------------------------
@@ -2908,3 +2910,318 @@ else:
                         use_container_width=True,
                         key="dl_bal_xlsx",
                     )
+
+# =============================================================================
+# 8. SECCIÓN 5: AVANCE DE SIEMBRAS Y COSECHAS MENSUALES (2018 - 2027)
+# =============================================================================
+st.markdown("---")
+st.markdown(
+    "<h4 style='color: #d4af37 !important;'>5. Avance de Siembras y Cosechas Mensuales (2018 – 2027)</h4>",
+    unsafe_allow_html=True,
+)
+
+df_avance_raw = cargar_avance_agricola()
+
+if df_avance_raw.empty:
+    st.info("ℹ️ Sube `avance_agricola_mensual.parquet` al bucket `agro-datos` en Supabase Storage para activar este módulo.")
+else:
+    MESES_AV = {
+        1: "Ene", 2: "Feb", 3: "Mar", 4: "Abr", 5: "May", 6: "Jun",
+        7: "Jul", 8: "Ago", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dic",
+    }
+    METRICAS_AV_MAP = {
+        "Superficie sembrada (ha)": ("sembrada", "sembrada_mes_real", "ha"),
+        "Superficie cosechada (ha)": ("cosechada", "cosechada_mes_real", "ha"),
+        "Superficie siniestrada (ha)": ("siniestrada", "siniestrada_mes_real", "ha"),
+        "Producción (ton)": ("produccion", "produccion_mes_real", "ton"),
+    }
+
+    av_f1, av_f2, av_f3, av_f4, av_f5 = st.columns([1.3, 1.0, 1.0, 1.0, 1.1])
+    with av_f1:
+        cults_av = sorted(df_avance_raw["cultivo"].dropna().astype(str).unique().tolist())
+        def_cult_av = ["Maíz grano"] if "Maíz grano" in cults_av else cults_av[:1]
+        av_cult_sel = st.multiselect("🌾 Cultivo(s)", cults_av, default=def_cult_av, key="av_cult")
+    with av_f2:
+        ests_av = ["Todos"] + sorted(df_avance_raw["estado"].dropna().astype(str).unique().tolist())
+        av_est_sel = st.selectbox("📍 Estado", ests_av, key="av_est")
+    with av_f3:
+        ciclos_av = sorted(df_avance_raw["ciclo"].dropna().astype(str).unique().tolist())
+        av_ciclo_sel = st.multiselect("🌤️ Ciclo", ciclos_av, default=[], key="av_ciclo")
+    with av_f4:
+        mods_av = sorted(df_avance_raw["modalidad"].dropna().astype(str).unique().tolist())
+        av_mod_sel = st.multiselect("💧 Modalidad", mods_av, default=[], key="av_mod")
+    with av_f5:
+        av_metrica_lbl = st.selectbox("📊 Variable", list(METRICAS_AV_MAP.keys()), key="av_metrica")
+
+    col_acum, col_real, unidad_av = METRICAS_AV_MAP[av_metrica_lbl]
+
+    df_av_f = df_avance_raw.copy()
+    if av_cult_sel:
+        df_av_f = df_av_f[df_av_f["cultivo"].isin(av_cult_sel)]
+    if av_est_sel != "Todos":
+        df_av_f = df_av_f[df_av_f["estado"] == av_est_sel]
+    if av_ciclo_sel:
+        df_av_f = df_av_f[df_av_f["ciclo"].isin(av_ciclo_sel)]
+    if av_mod_sel:
+        df_av_f = df_av_f[df_av_f["modalidad"].isin(av_mod_sel)]
+
+    if df_av_f.empty:
+        st.warning("Sin registros de avance agrícola para los filtros seleccionados.")
+    else:
+        df_av_calc = calcular_avance_mensual_real(df_av_f)
+        anios_av_disp = sorted(df_av_calc["anio"].dropna().unique().astype(int).tolist())
+
+        # Selector de modo: Acumulado vs Mensual Real
+        av_m1, av_m2, av_m3, av_m4 = st.columns([1.6, 1.0, 1.0, 1.1])
+        with av_m1:
+            modo_calculo_av = st.radio(
+                "🧮 Tipo de dato mensual",
+                ["📆 Mensual Real (incremento del mes)", "📈 Acumulado al Mes (dato oficial SIAP)"],
+                horizontal=True,
+                key="av_modo_calculo",
+            )
+        with av_m2:
+            tipo_graf_av = st.selectbox("📊 Tipo de gráfico", ["Líneas", "Barras", "Área"], key="av_tipo_graf")
+        with av_m3:
+            st.write("")
+            mostrar_tend_av = st.checkbox("📉 Tendencia", value=False, key="av_tend")
+        with av_m4:
+            st.write("")
+            activar_sk_av = st.checkbox("🔀 Desglose Sankey", value=False, key="av_sankey_chk")
+
+        col_val_activa = col_real if modo_calculo_av.startswith("📆") else col_acum
+
+        tab_av_ev, tab_av_comp = st.tabs([
+            "📈 Evolución Temporal con Desglose Sankey por Año",
+            "📅 Comparativa Mensual y Acumulado por Año Agrícola",
+        ])
+
+        # ---------------------------------------------------------------------
+        # TAB 1: EVOLUCIÓN TEMPORAL CON DESGLOSE SANKEY POR AÑO
+        # ---------------------------------------------------------------------
+        with tab_av_ev:
+            mes_corte_ev = st.selectbox(
+                "📆 Mes de corte para la serie anual (compara todos los años al mismo mes)",
+                options=list(MESES_AV.keys()),
+                index=int(df_av_calc["mes"].max()) - 1,
+                format_func=lambda m: f"Corte a {MESES_AV[m]}",
+                key="av_mes_corte_ev",
+            )
+
+            df_av_corte = df_av_calc[df_av_calc["mes"] == mes_corte_ev].copy()
+            df_av_anual = (
+                df_av_corte.groupby("anio", as_index=False)[col_val_activa]
+                .sum()
+                .sort_values("anio")
+            )
+
+            anios_sk_av = []
+            top_est_av = 6
+            top_mun_av = 8
+            if activar_sk_av:
+                sk_a1, sk_a2, sk_a3 = st.columns([1.6, 1.0, 1.0])
+                with sk_a1:
+                    anios_sk_av = st.multiselect(
+                        "📅 Año(s) para brotar Sankey (1 o 2)",
+                        options=anios_av_disp,
+                        default=[anios_av_disp[-1]] if anios_av_disp else [],
+                        max_selections=2,
+                        key="av_anios_sk",
+                    )
+                with sk_a2:
+                    top_est_av = st.slider("🗺️ Estados", 1, 15, 6, 1, key="av_sk_est")
+                with sk_a3:
+                    top_mun_av = st.slider("🏘️ Municipios", 3, 20, 8, 1, key="av_sk_mun")
+
+            tiene_sk_av = activar_sk_av and len(anios_sk_av) > 0
+            y_dom_av = [0.0, 0.36] if tiene_sk_av else [0.0, 1.0]
+
+            fig_av = go.Figure()
+            if tipo_graf_av == "Barras":
+                fig_av.add_trace(
+                    go.Bar(
+                        x=df_av_anual["anio"],
+                        y=df_av_anual[col_val_activa],
+                        name=av_metrica_lbl,
+                        marker=dict(
+                            color=["#facc15" if int(a) in anios_sk_av else "#22c55e" for a in df_av_anual["anio"]],
+                            line=dict(width=1.2, color="#ffffff"),
+                        ),
+                        hovertemplate="Año %{x}<br>%{y:,.2f} " + unidad_av + "<extra></extra>",
+                    )
+                )
+            else:
+                fig_av.add_trace(
+                    go.Scatter(
+                        x=df_av_anual["anio"],
+                        y=df_av_anual[col_val_activa],
+                        name=av_metrica_lbl,
+                        mode="lines+markers",
+                        fill="tozeroy" if tipo_graf_av == "Área" else None,
+                        fillcolor="rgba(34, 197, 94, 0.18)" if tipo_graf_av == "Área" else None,
+                        line=dict(width=3, color="#22c55e"),
+                        marker=dict(
+                            size=[12 if int(a) in anios_sk_av else 8 for a in df_av_anual["anio"]],
+                            color=["#ffffff" if int(a) in anios_sk_av else "#22c55e" for a in df_av_anual["anio"]],
+                            line=dict(width=2, color="#22c55e"),
+                        ),
+                        hovertemplate="Año %{x}<br>%{y:,.2f} " + unidad_av + "<extra></extra>",
+                    )
+                )
+
+            if mostrar_tend_av and len(df_av_anual) >= 2:
+                x_n = df_av_anual["anio"].astype(float).values
+                y_n = df_av_anual[col_val_activa].astype(float).values
+                sl, ic = np.polyfit(x_n, y_n, 1)
+                fig_av.add_trace(
+                    go.Scatter(
+                        x=df_av_anual["anio"],
+                        y=sl * x_n + ic,
+                        name="Tendencia",
+                        mode="lines",
+                        line=dict(color="#ef4444", width=2.2, dash="dash"),
+                    )
+                )
+
+            # Desglose Sankey vertical por año seleccionado
+            if tiene_sk_av and not df_av_anual.empty:
+                x_min_a = float(df_av_anual["anio"].min()) - 0.65
+                x_max_a = float(df_av_anual["anio"].max()) + 0.65
+                half_w_a = 0.14 if len(anios_sk_av) == 2 else 0.18
+
+                for yr_s in sorted(anios_sk_av):
+                    df_ya = df_av_corte[(df_av_corte["anio"] == yr_s) & (df_av_corte[col_val_activa] > 0)].copy()
+                    if df_ya.empty:
+                        continue
+                    top_e_a = df_ya.groupby("estado")[col_val_activa].sum().nlargest(top_est_av).index
+                    df_ya = df_ya[df_ya["estado"].isin(top_e_a)].copy()
+                    top_m_a = df_ya.groupby(["estado", "municipio"])[col_val_activa].sum().nlargest(top_mun_av).index
+                    df_ya = df_ya[df_ya.set_index(["estado", "municipio"]).index.isin(top_m_a)].copy()
+
+                    df_ya["n_c"] = "C|" + df_ya["cultivo"].astype(str)
+                    df_ya["n_e"] = "E|" + df_ya["estado"].astype(str)
+                    df_ya["n_m"] = "M|" + df_ya["municipio"].astype(str)
+
+                    lks_a = pd.concat([
+                        df_ya.groupby(["n_m", "n_e"], as_index=False)[col_val_activa].sum().rename(columns={"n_m": "src", "n_e": "tgt", col_val_activa: "val"}),
+                        df_ya.groupby(["n_e", "n_c"], as_index=False)[col_val_activa].sum().rename(columns={"n_e": "src", "n_c": "tgt", col_val_activa: "val"}),
+                    ], ignore_index=True)
+                    lks_a = lks_a[lks_a["val"] > 0]
+                    if lks_a.empty:
+                        continue
+
+                    nodos_a = list(dict.fromkeys(lks_a["src"].tolist() + lks_a["tgt"].tolist()))
+                    idx_a = {n: i for i, n in enumerate(nodos_a)}
+                    cnt_a = {"C": 0, "E": 0, "M": 0}
+                    lbl_a, col_a, cmap_a = [], [], {}
+                    for n in nodos_a:
+                        pf, et = n.split("|", 1)
+                        pal = PALETAS_SANKEY.get(pf, ["#64748b"])
+                        hx = pal[cnt_a[pf] % len(pal)]
+                        cnt_a[pf] += 1
+                        lbl_a.append(et)
+                        col_a.append(hx)
+                        cmap_a[n] = hx
+
+                    x_norm_a = (float(yr_s) - x_min_a) / max(x_max_a - x_min_a, 1e-6)
+                    x0_a = max(0.01, min(0.99 - 2 * half_w_a, x_norm_a - half_w_a))
+                    x1_a = min(0.99, x0_a + 2 * half_w_a)
+
+                    fig_av.add_trace(
+                        go.Sankey(
+                            orientation="v",
+                            arrangement="snap",
+                            domain=dict(x=[x0_a, x1_a], y=[0.44, 0.97]),
+                            node=dict(
+                                pad=8, thickness=12, line=dict(color="#0b1325", width=0.6),
+                                label=lbl_a, color=col_a,
+                                hovertemplate=f"Año {yr_s}<br>" + "%{label}<br>%{value:,.2f} " + unidad_av + "<extra></extra>",
+                            ),
+                            link=dict(
+                                source=[idx_a[s] for s in lks_a["src"]],
+                                target=[idx_a[t] for t in lks_a["tgt"]],
+                                value=lks_a["val"].tolist(),
+                                color=[hex_to_rgba(cmap_a.get(t, "#22c55e"), 0.45) for t in lks_a["tgt"]],
+                            ),
+                        )
+                    )
+
+            fig_av.update_layout(
+                template="plotly_dark",
+                plot_bgcolor="#0b1325",
+                paper_bgcolor="#0b1325",
+                font=dict(color="#ffffff", size=11),
+                xaxis=dict(title="Año Agrícola", dtick=1, showgrid=False),
+                yaxis=dict(title=f"<b>{av_metrica_lbl}</b>", domain=y_dom_av, showgrid=False),
+                margin=dict(l=20, r=20, t=30, b=20),
+                height=680 if tiene_sk_av else 440,
+            )
+            st.plotly_chart(fig_av, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_evolucion_sankey")
+
+        # ---------------------------------------------------------------------
+        # TAB 2: COMPARATIVA MENSUAL REAL VS ACUMULADO POR AÑO AGRÍCOLA
+        # ---------------------------------------------------------------------
+        with tab_av_comp:
+            anios_comp_av = st.multiselect(
+                "📅 Años agrícolas a comparar",
+                options=anios_av_disp,
+                default=anios_av_disp[-3:] if len(anios_av_disp) >= 3 else anios_av_disp,
+                key="av_anios_comp",
+            )
+            df_av_m = df_av_calc[df_av_calc["anio"].isin(anios_comp_av)].copy()
+
+            if df_av_m.empty:
+                st.info("Selecciona al menos un año agrícola.")
+            else:
+                df_m_agg = (
+                    df_av_m.groupby(["anio", "mes"], as_index=False)[[col_real, col_acum]]
+                    .sum()
+                    .sort_values(["anio", "mes"])
+                )
+                df_m_agg["mes_nom"] = df_m_agg["mes"].map(MESES_AV)
+                df_m_agg["anio_str"] = df_m_agg["anio"].astype(str)
+                orden_m_graf = [MESES_AV[m] for m in sorted(df_m_agg["mes"].unique())]
+
+                c_g1, c_g2 = st.columns(2)
+                with c_g1:
+                    st.markdown(f"#### 📆 {av_metrica_lbl} — Mensual Real (sin acumular)")
+                    fig_mr = px.bar(
+                        df_m_agg, x="mes_nom", y=col_real, color="anio_str", barmode="group",
+                        category_orders={"mes_nom": orden_m_graf},
+                        labels={"mes_nom": "Mes", col_real: f"Real del mes ({unidad_av})", "anio_str": "Año"},
+                    )
+                    fig_mr.update_layout(
+                        template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                        font=dict(color="#ffffff"), margin=dict(l=15, r=15, t=25, b=20), height=400,
+                    )
+                    st.plotly_chart(fig_mr, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mensual_real")
+
+                with c_g2:
+                    st.markdown(f"#### 📈 {av_metrica_lbl} — Curva Acumulada Oficial")
+                    fig_ac = px.line(
+                        df_m_agg, x="mes_nom", y=col_acum, color="anio_str", markers=True,
+                        category_orders={"mes_nom": orden_m_graf},
+                        labels={"mes_nom": "Mes", col_acum: f"Acumulado ({unidad_av})", "anio_str": "Año"},
+                    )
+                    fig_ac.update_layout(
+                        template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                        font=dict(color="#ffffff"), hovermode="x unified",
+                        margin=dict(l=15, r=15, t=25, b=20), height=400,
+                    )
+                    st.plotly_chart(fig_ac, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_acumulado_curva")
+
+                st.dataframe(
+                    df_m_agg[["mes_nom", "anio", col_real, col_acum]]
+                    .rename(columns={
+                        "mes_nom": "Mes",
+                        "anio": "Año Agrícola",
+                        col_real: f"Mensual Real ({unidad_av})",
+                        col_acum: f"Acumulado ({unidad_av})",
+                    })
+                    .style.format({
+                        f"Mensual Real ({unidad_av})": "{:,.2f}",
+                        f"Acumulado ({unidad_av})": "{:,.2f}",
+                    }),
+                    use_container_width=True,
+                    hide_index=True,
+                )

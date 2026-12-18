@@ -495,3 +495,39 @@ def cargar_balanza_mensual() -> pd.DataFrame:
         df_m = pd.read_parquet("data/comercio_agro_mensual.parquet")
 
     return _enriquecer_columnas_balanza(df_m)
+
+AVANCE_PARQUET_URL = os.getenv(
+    "AVANCE_PARQUET_URL",
+    "https://nnvbgnshoogwljnedlch.supabase.co/storage/v1/object/public/agro-datos/avance_agricola_mensual.parquet",
+)
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def cargar_avance_agricola() -> pd.DataFrame:
+    """Descarga el Parquet de Avance de Siembras y Cosechas (2018-2027) desde Supabase Storage."""
+    url = AVANCE_PARQUET_URL
+    try:
+        if "AVANCE_PARQUET_URL" in st.secrets:
+            url = st.secrets["AVANCE_PARQUET_URL"]
+    except Exception:
+        pass
+
+    df_av = pd.DataFrame()
+    if url:
+        try:
+            resp = requests.get(url, timeout=90)
+            resp.raise_for_status()
+            df_av = pd.read_parquet(io.BytesIO(resp.content))
+        except Exception:
+            pass
+
+    if df_av.empty and os.path.exists("data/avance_agricola_mensual.parquet"):
+        df_av = pd.read_parquet("data/avance_agricola_mensual.parquet")
+
+    if not df_av.empty:
+        df_av["anio"] = pd.to_numeric(df_av["anio"], errors="coerce").astype("Int16")
+        df_av["mes"] = pd.to_numeric(df_av["mes"], errors="coerce").astype("Int8")
+        for c in ["sembrada", "cosechada", "siniestrada", "produccion"]:
+            if c in df_av.columns:
+                df_av[c] = pd.to_numeric(df_av[c], errors="coerce").fillna(0.0)
+    return df_av
