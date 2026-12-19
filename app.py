@@ -406,2862 +406,2876 @@ def _filtrar_top_dim(df_in: pd.DataFrame, dim: str, top_n: int, metrica: str) ->
 
 
 # -----------------------------------------------------------------------------
-# 3. SECCIÓN 1: PARÁMETROS
+# NAVEGACIÓN PRINCIPAL POR PESTAÑAS
 # -----------------------------------------------------------------------------
-st.markdown("<h4 style='color: #d4af37 !important;'>1. Parámetros</h4>", unsafe_allow_html=True)
+tab_siacon, tab_avance, tab_sniim, tab_balanza = st.tabs([
+    "🌱 SIACON: Cierre y Mapas",
+    "🌾 Avance Siembras y Cosechas",
+    "💲 Precios SNIIM",
+    "🌎 Balanza Comercial",
+])
 
-if "variedades_checked_map" not in st.session_state:
-    st.session_state["variedades_checked_map"] = {}
-if "variedades_globales_checked" not in st.session_state:
-    st.session_state["variedades_globales_checked"] = []
+with tab_siacon:
+    # -----------------------------------------------------------------------------
+    # 3. SECCIÓN 1: PARÁMETROS
+    # -----------------------------------------------------------------------------
+    st.markdown("<h4 style='color: #d4af37 !important;'>1. Parámetros</h4>", unsafe_allow_html=True)
 
-variedades_por_cultivo = {}
-variedades_globales = []
+    if "variedades_checked_map" not in st.session_state:
+        st.session_state["variedades_checked_map"] = {}
+    if "variedades_globales_checked" not in st.session_state:
+        st.session_state["variedades_globales_checked"] = []
 
-c1, c2, c3, c4 = st.columns(4)
-with c1:
-    st.markdown("<div class='param-label'>🌾 CULTIVO(S)</div>", unsafe_allow_html=True)
-    default_cultivos = ["Maíz grano"] if "Maíz grano" in lista_cultivos else []
-    cultivos_seleccionados = st.multiselect(
-        "CULTIVO(S)",
-        options=lista_cultivos,
-        default=default_cultivos,
-        placeholder="Escribe un cultivo y selecciónalo...",
-        label_visibility="collapsed",
-    )
+    variedades_por_cultivo = {}
+    variedades_globales = []
 
-with c2:
-    st.markdown("<div class='param-label'>🌱 VARIEDAD(ES)</div>", unsafe_allow_html=True)
-    if len(cultivos_seleccionados) == 0:
-        n_vg = len(st.session_state["variedades_globales_checked"])
-        lbl_vg = f"{n_vg} seleccionada(s)" if n_vg > 0 else "Todas las variedades"
-        with st.popover(lbl_vg, use_container_width=True):
-            busq_vg = st.text_input("Buscar variedad...", key="busq_var_global", placeholder="Ej: Blanco, Negro...")
-            vars_filtradas = [v for v in lista_variedades if busq_vg.strip().lower() in v.lower()] if busq_vg.strip() else lista_variedades
-            sel_vg = set(st.session_state["variedades_globales_checked"])
-            with st.container(height=240):
-                for v_item in vars_filtradas:
-                    if st.checkbox(v_item, value=(v_item in sel_vg), key=f"chk_vg_{v_item}"):
-                        sel_vg.add(v_item)
-                    else:
-                        sel_vg.discard(v_item)
-            st.session_state["variedades_globales_checked"] = sorted(sel_vg)
-        variedades_globales = st.session_state["variedades_globales_checked"]
-
-    elif len(cultivos_seleccionados) == 1:
-        cultivo_unico = cultivos_seleccionados[0]
-        opciones_var = mapa_cultivo_variedades.get(cultivo_unico, lista_variedades)
-        sel_u = set(st.session_state["variedades_checked_map"].get(cultivo_unico, []))
-        lbl_vu = f"{len(sel_u)} seleccionada(s)" if sel_u else f"Todas ({cultivo_unico})"
-        with st.popover(lbl_vu, use_container_width=True):
-            busq_vu = st.text_input("Buscar variedad...", key=f"busq_vu_{cultivo_unico}", placeholder="Ej: Blanco, Amarillo...")
-            vars_filtradas = [v for v in opciones_var if busq_vu.strip().lower() in v.lower()] if busq_vu.strip() else opciones_var
-            with st.container(height=240):
-                for v_item in vars_filtradas:
-                    if st.checkbox(v_item, value=(v_item in sel_u), key=f"chk_v_{cultivo_unico}_{v_item}"):
-                        sel_u.add(v_item)
-                    else:
-                        sel_u.discard(v_item)
-            st.session_state["variedades_checked_map"][cultivo_unico] = sorted(sel_u)
-        variedades_por_cultivo[cultivo_unico] = st.session_state["variedades_checked_map"][cultivo_unico]
-        if variedades_por_cultivo[cultivo_unico]:
-            st.caption(f"Variedades: {', '.join(variedades_por_cultivo[cultivo_unico][:3])}")
-    else:
-        st.text_input("Variedades múltiples", value=f"Configura abajo ({len(cultivos_seleccionados)} cultivos)", disabled=True, label_visibility="collapsed")
-
-with c3:
-    st.markdown("<div class='param-label'>📍 ESTADO</div>", unsafe_allow_html=True)
-    estado_input = st.selectbox("ESTADO", lista_estados, label_visibility="collapsed")
-
-with c4:
-    st.markdown("<div class='param-label'>🏘️ MUNICIPIO</div>", unsafe_allow_html=True)
-    municipio_input = st.text_input("MUNICIPIO", placeholder="Ej: Ahome, Guasave...", label_visibility="collapsed")
-
-if len(cultivos_seleccionados) > 1:
-    st.caption("🌱 Selecciona las variedades con las casillas para cada cultivo (sin marcar = todas las variedades):")
-    num_cols = min(len(cultivos_seleccionados), 4)
-    for start_idx in range(0, len(cultivos_seleccionados), num_cols):
-        batch = cultivos_seleccionados[start_idx : start_idx + num_cols]
-        var_cols = st.columns(len(batch))
-        for col_ui, cult in zip(var_cols, batch):
-            with col_ui:
-                opciones_var = mapa_cultivo_variedades.get(cult, [])
-                if opciones_var:
-                    sel_m = set(st.session_state["variedades_checked_map"].get(cult, []))
-                    lbl_vm = f"{cult}: {len(sel_m)} var." if sel_m else f"{cult}: Todas"
-                    with st.popover(lbl_vm, use_container_width=True):
-                        busq_vm = st.text_input("Buscar...", key=f"busq_vm_{cult}", placeholder="Filtrar variedad...")
-                        vars_f = [v for v in opciones_var if busq_vm.strip().lower() in v.lower()] if busq_vm.strip() else opciones_var
-                        with st.container(height=200):
-                            for v_item in vars_f:
-                                if st.checkbox(v_item, value=(v_item in sel_m), key=f"chk_v_{cult}_{v_item}"):
-                                    sel_m.add(v_item)
-                                else:
-                                    sel_m.discard(v_item)
-                        st.session_state["variedades_checked_map"][cult] = sorted(sel_m)
-                    variedades_por_cultivo[cult] = st.session_state["variedades_checked_map"][cult]
-                else:
-                    variedades_por_cultivo[cult] = []
-                    st.text_input(f"Variedades de {cult}", value="Sin variedades registradas", disabled=True, key=f"var_none_{cult}")
-
-c5, c6, c7, c8 = st.columns(4)
-with c5:
-    ciclos = st.multiselect("🌤️ CICLO", lista_ciclos_db, default=[])
-with c6:
-    modalidades = st.multiselect("💧 MODALIDAD", lista_modalidades_db, default=[])
-with c7:
-    metricas_seleccionadas = st.multiselect("📊 MÉTRICA(S) [1 o 2 recomendadas]", list(COLUMNAS_METRICAS.keys()), default=["Producción"])
-with c8:
-    anios = st.slider("📅 RANGO DE AÑOS", 2003, 2025, (2018, 2025))
-
-grupo_cultivos_sel = st.selectbox("🧺 GRUPO / CLASIFICACIÓN DE CULTIVOS", GRUPOS_CULTIVOS_OPCIONES, index=0, key="filtro_grupo_cultivos")
-
-st.markdown("---")
-
-datos_disponibles = False
-df = pd.DataFrame()
-pmr_siacon_referencia = None
-
-# -----------------------------------------------------------------------------
-# 4. CAPA DE VISUALIZACIÓN INMEDIATA (DASHBOARD SIACON PONDERADO)
-# -----------------------------------------------------------------------------
-if not metricas_seleccionadas:
-    st.warning("⚠️ Selecciona al menos una métrica para visualizar los datos.")
-elif len(metricas_seleccionadas) > 2:
-    st.warning("⚠️ Para una mejor visualización, se recomienda seleccionar un máximo de 2 métricas simultáneas.")
-else:
-    try:
-        df_raw = consultar_siacon(
-            anios=anios,
-            grupo_cultivos_sel=grupo_cultivos_sel,
-            cultivos_seleccionados=cultivos_seleccionados,
-            variedades_por_cultivo=variedades_por_cultivo,
-            variedades_globales=variedades_globales,
-            estado_input=estado_input,
-            municipio_input=municipio_input,
-            ciclos=ciclos,
-            modalidades=modalidades,
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        st.markdown("<div class='param-label'>🌾 CULTIVO(S)</div>", unsafe_allow_html=True)
+        default_cultivos = ["Maíz grano"] if "Maíz grano" in lista_cultivos else []
+        cultivos_seleccionados = st.multiselect(
+            "CULTIVO(S)",
+            options=lista_cultivos,
+            default=default_cultivos,
+            placeholder="Escribe un cultivo y selecciónalo...",
+            label_visibility="collapsed",
         )
 
-        if not df_raw.empty:
-            datos_disponibles = True
-            df = calcular_metricas_ponderadas(df_raw)
-            cols_to_plot = list(metricas_seleccionadas)
-            ultimo_anio = int(df["anio"].max())
-            anios_disp_todos = sorted([int(a) for a in df["anio"].dropna().unique().tolist()])
+    with c2:
+        st.markdown("<div class='param-label'>🌱 VARIEDAD(ES)</div>", unsafe_allow_html=True)
+        if len(cultivos_seleccionados) == 0:
+            n_vg = len(st.session_state["variedades_globales_checked"])
+            lbl_vg = f"{n_vg} seleccionada(s)" if n_vg > 0 else "Todas las variedades"
+            with st.popover(lbl_vg, use_container_width=True):
+                busq_vg = st.text_input("Buscar variedad...", key="busq_var_global", placeholder="Ej: Blanco, Negro...")
+                vars_filtradas = [v for v in lista_variedades if busq_vg.strip().lower() in v.lower()] if busq_vg.strip() else lista_variedades
+                sel_vg = set(st.session_state["variedades_globales_checked"])
+                with st.container(height=240):
+                    for v_item in vars_filtradas:
+                        if st.checkbox(v_item, value=(v_item in sel_vg), key=f"chk_vg_{v_item}"):
+                            sel_vg.add(v_item)
+                        else:
+                            sel_vg.discard(v_item)
+                st.session_state["variedades_globales_checked"] = sorted(sel_vg)
+            variedades_globales = st.session_state["variedades_globales_checked"]
 
-            # Guardar Precio Medio Rural ponderado del último año ($/kg) para cruce con SNIIM
-            df_ult_ref = agregar_siacon(df[df["anio"] == ultimo_anio], ["anio"])
-            if not df_ult_ref.empty and df_ult_ref["Precio medio rural"].iloc[0] > 0:
-                pmr_siacon_referencia = {
-                    "anio": ultimo_anio,
-                    "pmr_ton": float(df_ult_ref["Precio medio rural"].iloc[0]),
-                    "pmr_kg": float(df_ult_ref["Precio medio rural"].iloc[0]) / 1000.0,
-                    "cultivos": cultivos_seleccionados,
-                }
+        elif len(cultivos_seleccionados) == 1:
+            cultivo_unico = cultivos_seleccionados[0]
+            opciones_var = mapa_cultivo_variedades.get(cultivo_unico, lista_variedades)
+            sel_u = set(st.session_state["variedades_checked_map"].get(cultivo_unico, []))
+            lbl_vu = f"{len(sel_u)} seleccionada(s)" if sel_u else f"Todas ({cultivo_unico})"
+            with st.popover(lbl_vu, use_container_width=True):
+                busq_vu = st.text_input("Buscar variedad...", key=f"busq_vu_{cultivo_unico}", placeholder="Ej: Blanco, Amarillo...")
+                vars_filtradas = [v for v in opciones_var if busq_vu.strip().lower() in v.lower()] if busq_vu.strip() else opciones_var
+                with st.container(height=240):
+                    for v_item in vars_filtradas:
+                        if st.checkbox(v_item, value=(v_item in sel_u), key=f"chk_v_{cultivo_unico}_{v_item}"):
+                            sel_u.add(v_item)
+                        else:
+                            sel_u.discard(v_item)
+                st.session_state["variedades_checked_map"][cultivo_unico] = sorted(sel_u)
+            variedades_por_cultivo[cultivo_unico] = st.session_state["variedades_checked_map"][cultivo_unico]
+            if variedades_por_cultivo[cultivo_unico]:
+                st.caption(f"Variedades: {', '.join(variedades_por_cultivo[cultivo_unico][:3])}")
+        else:
+            st.text_input("Variedades múltiples", value=f"Configura abajo ({len(cultivos_seleccionados)} cultivos)", disabled=True, label_visibility="collapsed")
 
-            # -----------------------------------------------------------------
-            # EVOLUCIÓN TEMPORAL CON DESGLOSE SANKEY
-            # -----------------------------------------------------------------
-            g_col1, g_col2 = st.columns([2.2, 1])
+    with c3:
+        st.markdown("<div class='param-label'>📍 ESTADO</div>", unsafe_allow_html=True)
+        estado_input = st.selectbox("ESTADO", lista_estados, label_visibility="collapsed")
 
-            with g_col1:
-                st.markdown("### 📈 Evolución Temporal con Desglose Sankey por Año")
+    with c4:
+        st.markdown("<div class='param-label'>🏘️ MUNICIPIO</div>", unsafe_allow_html=True)
+        municipio_input = st.text_input("MUNICIPIO", placeholder="Ej: Ahome, Guasave...", label_visibility="collapsed")
 
-                opt_c1, opt_c2, opt_c3 = st.columns([1.1, 1.1, 1.3])
-                with opt_c1:
-                    tipo_grafico_ev = st.selectbox("📊 Tipo de gráfico", ["Líneas", "Barras", "Área"], key="ev_tipo_grafico")
-                with opt_c2:
-                    st.write("")
-                    mostrar_tendencia = st.checkbox("📉 Mostrar línea de tendencia", value=False, key="ev_mostrar_tendencia")
-                with opt_c3:
-                    st.write("")
-                    activar_sankey_ev = st.checkbox("🔀 Activar desglose Sankey", value=False, key="ev_activar_sankey")
+    if len(cultivos_seleccionados) > 1:
+        st.caption("🌱 Selecciona las variedades con las casillas para cada cultivo (sin marcar = todas las variedades):")
+        num_cols = min(len(cultivos_seleccionados), 4)
+        for start_idx in range(0, len(cultivos_seleccionados), num_cols):
+            batch = cultivos_seleccionados[start_idx : start_idx + num_cols]
+            var_cols = st.columns(len(batch))
+            for col_ui, cult in zip(var_cols, batch):
+                with col_ui:
+                    opciones_var = mapa_cultivo_variedades.get(cult, [])
+                    if opciones_var:
+                        sel_m = set(st.session_state["variedades_checked_map"].get(cult, []))
+                        lbl_vm = f"{cult}: {len(sel_m)} var." if sel_m else f"{cult}: Todas"
+                        with st.popover(lbl_vm, use_container_width=True):
+                            busq_vm = st.text_input("Buscar...", key=f"busq_vm_{cult}", placeholder="Filtrar variedad...")
+                            vars_f = [v for v in opciones_var if busq_vm.strip().lower() in v.lower()] if busq_vm.strip() else opciones_var
+                            with st.container(height=200):
+                                for v_item in vars_f:
+                                    if st.checkbox(v_item, value=(v_item in sel_m), key=f"chk_v_{cult}_{v_item}"):
+                                        sel_m.add(v_item)
+                                    else:
+                                        sel_m.discard(v_item)
+                            st.session_state["variedades_checked_map"][cult] = sorted(sel_m)
+                        variedades_por_cultivo[cult] = st.session_state["variedades_checked_map"][cult]
+                    else:
+                        variedades_por_cultivo[cult] = []
+                        st.text_input(f"Variedades de {cult}", value="Sin variedades registradas", disabled=True, key=f"var_none_{cult}")
 
-                anios_sankey_sel = []
-                orden_sankey = "Cultivo → Estado → Municipio"
-                top_n_est_sk = 6
-                top_n_mun_sk = 8
+    c5, c6, c7, c8 = st.columns(4)
+    with c5:
+        ciclos = st.multiselect("🌤️ CICLO", lista_ciclos_db, default=[])
+    with c6:
+        modalidades = st.multiselect("💧 MODALIDAD", lista_modalidades_db, default=[])
+    with c7:
+        metricas_seleccionadas = st.multiselect("📊 MÉTRICA(S) [1 o 2 recomendadas]", list(COLUMNAS_METRICAS.keys()), default=["Producción"])
+    with c8:
+        anios = st.slider("📅 RANGO DE AÑOS", 2003, 2025, (2018, 2025))
 
-                if activar_sankey_ev:
-                    ev_c1, ev_c2, ev_c3, ev_c4 = st.columns([1.4, 1.5, 0.85, 0.85])
-                    with ev_c1:
-                        default_anios_sk = [ultimo_anio] if ultimo_anio in anios_disp_todos else []
-                        anios_sankey_sel = st.multiselect(
-                            "📅 Año(s) para brotar Sankey (1 o 2)",
-                            options=anios_disp_todos,
-                            default=default_anios_sk,
-                            max_selections=2,
-                            key="anios_sankey_vertical",
-                        )
-                    with ev_c2:
-                        orden_sankey = st.selectbox(
-                            "🔄 Flujo vertical (abajo → arriba)",
-                            [
-                                "Cultivo → Estado → Municipio",
-                                "Cultivo → Variedad → Estado → Municipio",
-                                "Cultivo → Estado → Variedad → Municipio",
-                                "Estado → Cultivo → Variedad",
-                            ],
-                            key="sankey_orden_vertical",
-                        )
-                    with ev_c3:
-                        top_n_est_sk = st.slider("🗺️ Estados", 1, 15, 6, 1, key="sk_v_est")
-                    with ev_c4:
-                        top_n_mun_sk = st.slider("🏘️ Municipios", 3, 20, 8, 1, key="sk_v_mun")
+    grupo_cultivos_sel = st.selectbox("🧺 GRUPO / CLASIFICACIÓN DE CULTIVOS", GRUPOS_CULTIVOS_OPCIONES, index=0, key="filtro_grupo_cultivos")
 
-                df_plot_line = agregar_siacon(df, ["anio"]).sort_values("anio")
-                metrica_main = cols_to_plot[0]
-                unidad_main = UNIDADES_METRICAS.get(metrica_main, "")
+    st.markdown("---")
 
-                tiene_sankey_v = activar_sankey_ev and (len(anios_sankey_sel) > 0)
-                y_domain_line = [0.0, 0.36] if tiene_sankey_v else [0.0, 1.0]
+    datos_disponibles = False
+    df = pd.DataFrame()
+    pmr_siacon_referencia = None
 
-                fig_line = go.Figure()
+    # -----------------------------------------------------------------------------
+    # 4. CAPA DE VISUALIZACIÓN INMEDIATA (DASHBOARD SIACON PONDERADO)
+    # -----------------------------------------------------------------------------
+    if not metricas_seleccionadas:
+        st.warning("⚠️ Selecciona al menos una métrica para visualizar los datos.")
+    elif len(metricas_seleccionadas) > 2:
+        st.warning("⚠️ Para una mejor visualización, se recomienda seleccionar un máximo de 2 métricas simultáneas.")
+    else:
+        try:
+            df_raw = consultar_siacon(
+                anios=anios,
+                grupo_cultivos_sel=grupo_cultivos_sel,
+                cultivos_seleccionados=cultivos_seleccionados,
+                variedades_por_cultivo=variedades_por_cultivo,
+                variedades_globales=variedades_globales,
+                estado_input=estado_input,
+                municipio_input=municipio_input,
+                ciclos=ciclos,
+                modalidades=modalidades,
+            )
 
-                if tipo_grafico_ev == "Barras":
-                    fig_line.add_trace(
-                        go.Bar(
-                            x=df_plot_line["anio"],
-                            y=df_plot_line[metrica_main],
-                            name=metrica_main,
-                            marker=dict(
-                                color=["#facc15" if int(a) in anios_sankey_sel else "#d4af37" for a in df_plot_line["anio"]],
-                                line=dict(width=1.5, color="#ffffff"),
-                            ),
-                            offsetgroup=0,
-                            hovertemplate="Año %{x}<br>" + metrica_main + ": %{y:,.2f} " + unidad_main + "<extra></extra>",
-                        )
-                    )
-                else:
-                    fig_line.add_trace(
-                        go.Scatter(
-                            x=df_plot_line["anio"],
-                            y=df_plot_line[metrica_main],
-                            name=metrica_main,
-                            mode="lines+markers",
-                            fill="tozeroy" if tipo_grafico_ev == "Área" else None,
-                            fillcolor="rgba(212, 175, 55, 0.18)" if tipo_grafico_ev == "Área" else None,
-                            marker=dict(
-                                size=[12 if int(a) in anios_sankey_sel else 8 for a in df_plot_line["anio"]],
-                                color=["#ffffff" if int(a) in anios_sankey_sel else "#d4af37" for a in df_plot_line["anio"]],
-                                line=dict(width=2, color="#d4af37"),
-                            ),
-                            line=dict(width=3, color="#d4af37"),
-                            hovertemplate="Año %{x}<br>" + metrica_main + ": %{y:,.2f} " + unidad_main + "<extra></extra>",
-                        )
-                    )
+            if not df_raw.empty:
+                datos_disponibles = True
+                df = calcular_metricas_ponderadas(df_raw)
+                cols_to_plot = list(metricas_seleccionadas)
+                ultimo_anio = int(df["anio"].max())
+                anios_disp_todos = sorted([int(a) for a in df["anio"].dropna().unique().tolist()])
 
-                if len(cols_to_plot) == 2:
+                # Guardar Precio Medio Rural ponderado del último año ($/kg) para cruce con SNIIM
+                df_ult_ref = agregar_siacon(df[df["anio"] == ultimo_anio], ["anio"])
+                if not df_ult_ref.empty and df_ult_ref["Precio medio rural"].iloc[0] > 0:
+                    pmr_siacon_referencia = {
+                        "anio": ultimo_anio,
+                        "pmr_ton": float(df_ult_ref["Precio medio rural"].iloc[0]),
+                        "pmr_kg": float(df_ult_ref["Precio medio rural"].iloc[0]) / 1000.0,
+                        "cultivos": cultivos_seleccionados,
+                    }
+
+                # -----------------------------------------------------------------
+                # EVOLUCIÓN TEMPORAL CON DESGLOSE SANKEY
+                # -----------------------------------------------------------------
+                g_col1, g_col2 = st.columns([2.2, 1])
+
+                with g_col1:
+                    st.markdown("### 📈 Evolución Temporal con Desglose Sankey por Año")
+
+                    opt_c1, opt_c2, opt_c3 = st.columns([1.1, 1.1, 1.3])
+                    with opt_c1:
+                        tipo_grafico_ev = st.selectbox("📊 Tipo de gráfico", ["Líneas", "Barras", "Área"], key="ev_tipo_grafico")
+                    with opt_c2:
+                        st.write("")
+                        mostrar_tendencia = st.checkbox("📉 Mostrar línea de tendencia", value=False, key="ev_mostrar_tendencia")
+                    with opt_c3:
+                        st.write("")
+                        activar_sankey_ev = st.checkbox("🔀 Activar desglose Sankey", value=False, key="ev_activar_sankey")
+
+                    anios_sankey_sel = []
+                    orden_sankey = "Cultivo → Estado → Municipio"
+                    top_n_est_sk = 6
+                    top_n_mun_sk = 8
+
+                    if activar_sankey_ev:
+                        ev_c1, ev_c2, ev_c3, ev_c4 = st.columns([1.4, 1.5, 0.85, 0.85])
+                        with ev_c1:
+                            default_anios_sk = [ultimo_anio] if ultimo_anio in anios_disp_todos else []
+                            anios_sankey_sel = st.multiselect(
+                                "📅 Año(s) para brotar Sankey (1 o 2)",
+                                options=anios_disp_todos,
+                                default=default_anios_sk,
+                                max_selections=2,
+                                key="anios_sankey_vertical",
+                            )
+                        with ev_c2:
+                            orden_sankey = st.selectbox(
+                                "🔄 Flujo vertical (abajo → arriba)",
+                                [
+                                    "Cultivo → Estado → Municipio",
+                                    "Cultivo → Variedad → Estado → Municipio",
+                                    "Cultivo → Estado → Variedad → Municipio",
+                                    "Estado → Cultivo → Variedad",
+                                ],
+                                key="sankey_orden_vertical",
+                            )
+                        with ev_c3:
+                            top_n_est_sk = st.slider("🗺️ Estados", 1, 15, 6, 1, key="sk_v_est")
+                        with ev_c4:
+                            top_n_mun_sk = st.slider("🏘️ Municipios", 3, 20, 8, 1, key="sk_v_mun")
+
+                    df_plot_line = agregar_siacon(df, ["anio"]).sort_values("anio")
+                    metrica_main = cols_to_plot[0]
+                    unidad_main = UNIDADES_METRICAS.get(metrica_main, "")
+
+                    tiene_sankey_v = activar_sankey_ev and (len(anios_sankey_sel) > 0)
+                    y_domain_line = [0.0, 0.36] if tiene_sankey_v else [0.0, 1.0]
+
+                    fig_line = go.Figure()
+
                     if tipo_grafico_ev == "Barras":
                         fig_line.add_trace(
                             go.Bar(
                                 x=df_plot_line["anio"],
-                                y=df_plot_line[cols_to_plot[1]],
-                                name=cols_to_plot[1],
-                                marker=dict(color="#00ACC1", opacity=0.85),
-                                yaxis="y2",
-                                offsetgroup=1,
-                                hovertemplate="Año %{x}<br>" + cols_to_plot[1] + ": %{y:,.2f}<extra></extra>",
+                                y=df_plot_line[metrica_main],
+                                name=metrica_main,
+                                marker=dict(
+                                    color=["#facc15" if int(a) in anios_sankey_sel else "#d4af37" for a in df_plot_line["anio"]],
+                                    line=dict(width=1.5, color="#ffffff"),
+                                ),
+                                offsetgroup=0,
+                                hovertemplate="Año %{x}<br>" + metrica_main + ": %{y:,.2f} " + unidad_main + "<extra></extra>",
                             )
                         )
                     else:
                         fig_line.add_trace(
                             go.Scatter(
                                 x=df_plot_line["anio"],
-                                y=df_plot_line[cols_to_plot[1]],
-                                name=cols_to_plot[1],
+                                y=df_plot_line[metrica_main],
+                                name=metrica_main,
                                 mode="lines+markers",
                                 fill="tozeroy" if tipo_grafico_ev == "Área" else None,
-                                fillcolor="rgba(0, 172, 193, 0.14)" if tipo_grafico_ev == "Área" else None,
-                                marker=dict(size=8, color="#00ACC1", line=dict(width=1.5, color="#ffffff")),
-                                line=dict(width=2.5, color="#00ACC1"),
-                                yaxis="y2",
-                                hovertemplate="Año %{x}<br>" + cols_to_plot[1] + ": %{y:,.2f}<extra></extra>",
+                                fillcolor="rgba(212, 175, 55, 0.18)" if tipo_grafico_ev == "Área" else None,
+                                marker=dict(
+                                    size=[12 if int(a) in anios_sankey_sel else 8 for a in df_plot_line["anio"]],
+                                    color=["#ffffff" if int(a) in anios_sankey_sel else "#d4af37" for a in df_plot_line["anio"]],
+                                    line=dict(width=2, color="#d4af37"),
+                                ),
+                                line=dict(width=3, color="#d4af37"),
+                                hovertemplate="Año %{x}<br>" + metrica_main + ": %{y:,.2f} " + unidad_main + "<extra></extra>",
                             )
                         )
 
-                if mostrar_tendencia and len(df_plot_line) >= 2:
-                    x_num = df_plot_line["anio"].astype(float).values
-                    y_num = df_plot_line[metrica_main].astype(float).values
-                    slope, intercept = np.polyfit(x_num, y_num, 1)
-                    fig_line.add_trace(
-                        go.Scatter(
-                            x=df_plot_line["anio"],
-                            y=slope * x_num + intercept,
-                            name=f"Tendencia ({metrica_main})",
-                            mode="lines",
-                            line=dict(color="#ef4444", width=2.2, dash="dash"),
-                            hovertemplate="Año %{x}<br>Tendencia: %{y:,.2f} " + unidad_main + "<extra></extra>",
-                        )
-                    )
                     if len(cols_to_plot) == 2:
-                        y_num2 = df_plot_line[cols_to_plot[1]].astype(float).values
-                        slope2, intercept2 = np.polyfit(x_num, y_num2, 1)
+                        if tipo_grafico_ev == "Barras":
+                            fig_line.add_trace(
+                                go.Bar(
+                                    x=df_plot_line["anio"],
+                                    y=df_plot_line[cols_to_plot[1]],
+                                    name=cols_to_plot[1],
+                                    marker=dict(color="#00ACC1", opacity=0.85),
+                                    yaxis="y2",
+                                    offsetgroup=1,
+                                    hovertemplate="Año %{x}<br>" + cols_to_plot[1] + ": %{y:,.2f}<extra></extra>",
+                                )
+                            )
+                        else:
+                            fig_line.add_trace(
+                                go.Scatter(
+                                    x=df_plot_line["anio"],
+                                    y=df_plot_line[cols_to_plot[1]],
+                                    name=cols_to_plot[1],
+                                    mode="lines+markers",
+                                    fill="tozeroy" if tipo_grafico_ev == "Área" else None,
+                                    fillcolor="rgba(0, 172, 193, 0.14)" if tipo_grafico_ev == "Área" else None,
+                                    marker=dict(size=8, color="#00ACC1", line=dict(width=1.5, color="#ffffff")),
+                                    line=dict(width=2.5, color="#00ACC1"),
+                                    yaxis="y2",
+                                    hovertemplate="Año %{x}<br>" + cols_to_plot[1] + ": %{y:,.2f}<extra></extra>",
+                                )
+                            )
+
+                    if mostrar_tendencia and len(df_plot_line) >= 2:
+                        x_num = df_plot_line["anio"].astype(float).values
+                        y_num = df_plot_line[metrica_main].astype(float).values
+                        slope, intercept = np.polyfit(x_num, y_num, 1)
                         fig_line.add_trace(
                             go.Scatter(
                                 x=df_plot_line["anio"],
-                                y=slope2 * x_num + intercept2,
-                                name=f"Tendencia ({cols_to_plot[1]})",
+                                y=slope * x_num + intercept,
+                                name=f"Tendencia ({metrica_main})",
                                 mode="lines",
-                                yaxis="y2",
-                                line=dict(color="#38bdf8", width=2, dash="dot"),
-                                hovertemplate="Año %{x}<br>Tendencia: %{y:,.2f}<extra></extra>",
+                                line=dict(color="#ef4444", width=2.2, dash="dash"),
+                                hovertemplate="Año %{x}<br>Tendencia: %{y:,.2f} " + unidad_main + "<extra></extra>",
                             )
                         )
+                        if len(cols_to_plot) == 2:
+                            y_num2 = df_plot_line[cols_to_plot[1]].astype(float).values
+                            slope2, intercept2 = np.polyfit(x_num, y_num2, 1)
+                            fig_line.add_trace(
+                                go.Scatter(
+                                    x=df_plot_line["anio"],
+                                    y=slope2 * x_num + intercept2,
+                                    name=f"Tendencia ({cols_to_plot[1]})",
+                                    mode="lines",
+                                    yaxis="y2",
+                                    line=dict(color="#38bdf8", width=2, dash="dot"),
+                                    hovertemplate="Año %{x}<br>Tendencia: %{y:,.2f}<extra></extra>",
+                                )
+                            )
 
-                x_min = float(df_plot_line["anio"].min()) - 0.65
-                x_max = float(df_plot_line["anio"].max()) + 0.65
-                y_vals = df_plot_line[metrica_main].astype(float)
-                y_min_v, y_max_v = float(y_vals.min()), float(y_vals.max())
-                y_pad = (y_max_v - y_min_v) * 0.15 if y_max_v > y_min_v else max(abs(y_max_v) * 0.15, 1.0)
-                if tipo_grafico_ev in ("Barras", "Área"):
-                    y_range_low, y_range_high = min(0.0, y_min_v), y_max_v + y_pad
-                else:
-                    y_range_low, y_range_high = y_min_v - y_pad, y_max_v + y_pad
+                    x_min = float(df_plot_line["anio"].min()) - 0.65
+                    x_max = float(df_plot_line["anio"].max()) + 0.65
+                    y_vals = df_plot_line[metrica_main].astype(float)
+                    y_min_v, y_max_v = float(y_vals.min()), float(y_vals.max())
+                    y_pad = (y_max_v - y_min_v) * 0.15 if y_max_v > y_min_v else max(abs(y_max_v) * 0.15, 1.0)
+                    if tipo_grafico_ev in ("Barras", "Área"):
+                        y_range_low, y_range_high = min(0.0, y_min_v), y_max_v + y_pad
+                    else:
+                        y_range_low, y_range_high = y_min_v - y_pad, y_max_v + y_pad
 
-                cultivos_en_df = [c for c in df["cultivo"].dropna().unique().tolist() if c != "Sin cultivo"]
-                es_entrelazado_estados = (len(anios_sankey_sel) == 2) and (len(cultivos_en_df) == 1)
+                    cultivos_en_df = [c for c in df["cultivo"].dropna().unique().tolist() if c != "Sin cultivo"]
+                    es_entrelazado_estados = (len(anios_sankey_sel) == 2) and (len(cultivos_en_df) == 1)
 
-                if tiene_sankey_v and es_entrelazado_estados:
-                    yr1, yr2 = sorted(anios_sankey_sel)
-                    cultivo_unico_lbl = cultivos_en_df[0]
-                    df_2y = df[(df["anio"].isin([yr1, yr2])) & (~df["estado"].isin(["Nacional", "General"]))].copy()
-                    if not df_2y.empty:
-                        df_2y_agg = agregar_siacon(df_2y, ["estado", "anio"])
-                        piv_est = df_2y_agg.pivot_table(index="estado", columns="anio", values=metrica_main, aggfunc="first", fill_value=0.0).reset_index()
-                        for y_chk in (yr1, yr2):
-                            if y_chk not in piv_est.columns:
-                                piv_est[y_chk] = 0.0
-                        piv_est["total_ref"] = piv_est[yr1] + piv_est[yr2]
-                        piv_est = piv_est[piv_est["total_ref"] > 0].sort_values("total_ref", ascending=False).head(top_n_est_sk)
+                    if tiene_sankey_v and es_entrelazado_estados:
+                        yr1, yr2 = sorted(anios_sankey_sel)
+                        cultivo_unico_lbl = cultivos_en_df[0]
+                        df_2y = df[(df["anio"].isin([yr1, yr2])) & (~df["estado"].isin(["Nacional", "General"]))].copy()
+                        if not df_2y.empty:
+                            df_2y_agg = agregar_siacon(df_2y, ["estado", "anio"])
+                            piv_est = df_2y_agg.pivot_table(index="estado", columns="anio", values=metrica_main, aggfunc="first", fill_value=0.0).reset_index()
+                            for y_chk in (yr1, yr2):
+                                if y_chk not in piv_est.columns:
+                                    piv_est[y_chk] = 0.0
+                            piv_est["total_ref"] = piv_est[yr1] + piv_est[yr2]
+                            piv_est = piv_est[piv_est["total_ref"] > 0].sort_values("total_ref", ascending=False).head(top_n_est_sk)
 
-                        if not piv_est.empty:
-                            x_norm_1 = (float(yr1) - x_min) / (x_max - x_min)
-                            x_norm_2 = (float(yr2) - x_min) / (x_max - x_min)
-                            x0_ent = max(0.02, min(x_norm_1, x_norm_2) - 0.06)
-                            x1_ent = min(0.98, max(x_norm_1, x_norm_2) + 0.06)
-                            if (x1_ent - x0_ent) < 0.38:
-                                mid_x = (x0_ent + x1_ent) / 2.0
-                                x0_ent, x1_ent = max(0.02, mid_x - 0.22), min(0.98, mid_x + 0.22)
+                            if not piv_est.empty:
+                                x_norm_1 = (float(yr1) - x_min) / (x_max - x_min)
+                                x_norm_2 = (float(yr2) - x_min) / (x_max - x_min)
+                                x0_ent = max(0.02, min(x_norm_1, x_norm_2) - 0.06)
+                                x1_ent = min(0.98, max(x_norm_1, x_norm_2) + 0.06)
+                                if (x1_ent - x0_ent) < 0.38:
+                                    mid_x = (x0_ent + x1_ent) / 2.0
+                                    x0_ent, x1_ent = max(0.02, mid_x - 0.22), min(0.98, mid_x + 0.22)
 
-                            n_est_ent = len(piv_est)
-                            nodos_e = [f"{cultivo_unico_lbl} {yr1}"]
-                            colores_e = ["#3b82f6"]
-                            src_e, tgt_e, val_e, lcol_e = [], [], [], []
+                                n_est_ent = len(piv_est)
+                                nodos_e = [f"{cultivo_unico_lbl} {yr1}"]
+                                colores_e = ["#3b82f6"]
+                                src_e, tgt_e, val_e, lcol_e = [], [], [], []
 
-                            for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
-                                est_nom, v1 = str(r_e["estado"]), float(r_e[yr1])
-                                nodos_e.append(f"{est_nom} ({yr1})")
-                                colores_e.append(PALETAS_SANKEY["E"][(idx_i - 1) % len(PALETAS_SANKEY["E"])])
-                                if v1 > 0:
-                                    src_e.append(0)
-                                    tgt_e.append(idx_i)
-                                    val_e.append(v1)
-                                    lcol_e.append(hex_to_rgba(PALETAS_SANKEY["E"][(idx_i - 1) % len(PALETAS_SANKEY["E"])], 0.35))
+                                for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
+                                    est_nom, v1 = str(r_e["estado"]), float(r_e[yr1])
+                                    nodos_e.append(f"{est_nom} ({yr1})")
+                                    colores_e.append(PALETAS_SANKEY["E"][(idx_i - 1) % len(PALETAS_SANKEY["E"])])
+                                    if v1 > 0:
+                                        src_e.append(0)
+                                        tgt_e.append(idx_i)
+                                        val_e.append(v1)
+                                        lcol_e.append(hex_to_rgba(PALETAS_SANKEY["E"][(idx_i - 1) % len(PALETAS_SANKEY["E"])], 0.35))
 
-                            for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
-                                est_nom, v1, v2 = str(r_e["estado"]), float(r_e[yr1]), float(r_e[yr2])
-                                if v1 > 0:
-                                    pct = ((v2 - v1) / v1) * 100.0
-                                    lbl_2 = f"{est_nom} ({'+' if pct >= 0 else ''}{pct:.1f}%)"
-                                    color_var = "#22c55e" if pct >= 0 else "#ef4444"
-                                else:
-                                    lbl_2, color_var = f"{est_nom} (Nuevo)", "#22c55e"
+                                for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
+                                    est_nom, v1, v2 = str(r_e["estado"]), float(r_e[yr1]), float(r_e[yr2])
+                                    if v1 > 0:
+                                        pct = ((v2 - v1) / v1) * 100.0
+                                        lbl_2 = f"{est_nom} ({'+' if pct >= 0 else ''}{pct:.1f}%)"
+                                        color_var = "#22c55e" if pct >= 0 else "#ef4444"
+                                    else:
+                                        lbl_2, color_var = f"{est_nom} (Nuevo)", "#22c55e"
 
-                                idx_n2 = n_est_ent + idx_i
-                                nodos_e.append(lbl_2)
-                                colores_e.append(color_var)
-                                flujo_medio = max(v1, v2) if (v1 > 0 and v2 > 0) else (v1 if v1 > 0 else v2)
-                                if flujo_medio > 0:
-                                    src_e.append(idx_i)
-                                    tgt_e.append(idx_n2)
-                                    val_e.append(flujo_medio)
-                                    lcol_e.append(hex_to_rgba(color_var, 0.50))
+                                    idx_n2 = n_est_ent + idx_i
+                                    nodos_e.append(lbl_2)
+                                    colores_e.append(color_var)
+                                    flujo_medio = max(v1, v2) if (v1 > 0 and v2 > 0) else (v1 if v1 > 0 else v2)
+                                    if flujo_medio > 0:
+                                        src_e.append(idx_i)
+                                        tgt_e.append(idx_n2)
+                                        val_e.append(flujo_medio)
+                                        lcol_e.append(hex_to_rgba(color_var, 0.50))
 
-                            idx_final = 2 * n_est_ent + 1
-                            nodos_e.append(f"{cultivo_unico_lbl} {yr2}")
-                            colores_e.append("#f59e0b")
+                                idx_final = 2 * n_est_ent + 1
+                                nodos_e.append(f"{cultivo_unico_lbl} {yr2}")
+                                colores_e.append("#f59e0b")
 
-                            for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
-                                v1, v2 = float(r_e[yr1]), float(r_e[yr2])
-                                color_var = "#22c55e" if v2 >= v1 else "#ef4444"
-                                if v2 > 0:
-                                    src_e.append(n_est_ent + idx_i)
-                                    tgt_e.append(idx_final)
-                                    val_e.append(v2)
-                                    lcol_e.append(hex_to_rgba(color_var, 0.42))
+                                for idx_i, (_, r_e) in enumerate(piv_est.iterrows(), start=1):
+                                    v1, v2 = float(r_e[yr1]), float(r_e[yr2])
+                                    color_var = "#22c55e" if v2 >= v1 else "#ef4444"
+                                    if v2 > 0:
+                                        src_e.append(n_est_ent + idx_i)
+                                        tgt_e.append(idx_final)
+                                        val_e.append(v2)
+                                        lcol_e.append(hex_to_rgba(color_var, 0.42))
+
+                                fig_line.add_trace(
+                                    go.Sankey(
+                                        orientation="h",
+                                        arrangement="snap",
+                                        domain=dict(x=[x0_ent, x1_ent], y=[0.44, 0.97]),
+                                        node=dict(
+                                            pad=12, thickness=16,
+                                            line=dict(color="#0b1325", width=0.8),
+                                            label=nodos_e, color=colores_e,
+                                            hovertemplate="%{label}<br>%{value:,.2f} " + unidad_main + "<extra></extra>",
+                                        ),
+                                        link=dict(
+                                            source=src_e, target=tgt_e, value=val_e, color=lcol_e,
+                                            hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad_main + "<extra></extra>",
+                                        ),
+                                    )
+                                )
+
+                    elif tiene_sankey_v:
+                        half_w = 0.13 if len(anios_sankey_sel) == 2 else 0.16
+                        for yr_sel in sorted(anios_sankey_sel):
+                            row_yr = df_plot_line[df_plot_line["anio"] == yr_sel]
+                            if row_yr.empty:
+                                continue
+                            val_yr = float(row_yr[metrica_main].iloc[0])
+                            x_norm = (float(yr_sel) - x_min) / (x_max - x_min)
+                            y_norm = y_domain_line[0] + (y_domain_line[1] - y_domain_line[0]) * ((val_yr - y_range_low) / (y_range_high - y_range_low))
+                            x0 = max(0.01, min(0.99 - 2 * half_w, x_norm - half_w))
+                            x1 = min(0.99, x0 + 2 * half_w)
+                            y0 = min(0.46, max(0.06, y_norm + 0.02))
+                            y1 = min(0.98, y0 + 0.54)
+
+                            df_y = df[(df["anio"] == yr_sel) & (df[metrica_main] > 0)].copy()
+                            df_y = df_y[(~df_y["estado"].isin(["Nacional", "General"])) & (~df_y["municipio"].isin(["General", "Nacional"]))]
+                            if df_y.empty:
+                                continue
+
+                            top_e = agregar_siacon(df_y, ["estado"]).sort_values(metrica_main, ascending=False).head(top_n_est_sk)
+                            df_y = df_y[df_y["estado"].isin(set(top_e["estado"].tolist()))].copy()
+
+                            if orden_sankey != "Estado → Cultivo → Variedad":
+                                top_m = agregar_siacon(df_y, ["estado", "municipio"]).sort_values(metrica_main, ascending=False).head(top_n_mun_sk)
+                                df_y = df_y[df_y.apply(lambda r: (r["estado"], r["municipio"]) in set(zip(top_m["estado"], top_m["municipio"])), axis=1)].copy()
+
+                            df_y["n_cult"] = "C|" + df_y["cultivo"].astype(str)
+                            df_y["n_var"] = "V|" + df_y["variedad"].astype(str)
+                            df_y["n_est"] = "E|" + df_y["estado"].astype(str)
+                            df_y["n_mun"] = "M|" + df_y["municipio"].astype(str)
+
+                            if orden_sankey == "Cultivo → Variedad → Estado → Municipio":
+                                nivs_v = ["n_mun", "n_est", "n_var", "n_cult"]
+                            elif orden_sankey == "Cultivo → Estado → Variedad → Municipio":
+                                nivs_v = ["n_mun", "n_var", "n_est", "n_cult"]
+                            elif orden_sankey == "Estado → Cultivo → Variedad":
+                                nivs_v = ["n_var", "n_cult", "n_est"]
+                            else:
+                                nivs_v = ["n_mun", "n_est", "n_cult"]
+
+                            lks_v = pd.concat(
+                                [
+                                    agregar_siacon(df_y, [nivs_v[i], nivs_v[i + 1]])[[nivs_v[i], nivs_v[i + 1], metrica_main]]
+                                    .rename(columns={nivs_v[i]: "src", nivs_v[i + 1]: "tgt", metrica_main: "val"})
+                                    for i in range(len(nivs_v) - 1)
+                                ],
+                                ignore_index=True,
+                            )
+                            lks_v = lks_v[lks_v["val"] > 0]
+                            if lks_v.empty:
+                                continue
+
+                            nodos_v = list(dict.fromkeys(lks_v["src"].tolist() + lks_v["tgt"].tolist()))
+                            idx_v = {n: i for i, n in enumerate(nodos_v)}
+                            cnt_v = {"C": 0, "V": 0, "E": 0, "M": 0}
+                            lbl_v, col_v, cmap_v = [], [], {}
+                            for n in nodos_v:
+                                pf, et = n.split("|", 1)
+                                pal = PALETAS_SANKEY.get(pf, ["#64748b"])
+                                hx = pal[cnt_v.get(pf, 0) % len(pal)]
+                                cnt_v[pf] = cnt_v.get(pf, 0) + 1
+                                lbl_v.append(et)
+                                col_v.append(hx)
+                                cmap_v[n] = hx
 
                             fig_line.add_trace(
                                 go.Sankey(
-                                    orientation="h",
+                                    orientation="v",
                                     arrangement="snap",
-                                    domain=dict(x=[x0_ent, x1_ent], y=[0.44, 0.97]),
+                                    domain=dict(x=[x0, x1], y=[y0, y1]),
                                     node=dict(
-                                        pad=12, thickness=16,
-                                        line=dict(color="#0b1325", width=0.8),
-                                        label=nodos_e, color=colores_e,
-                                        hovertemplate="%{label}<br>%{value:,.2f} " + unidad_main + "<extra></extra>",
+                                        pad=8, thickness=12, line=dict(color="#0b1325", width=0.6),
+                                        label=lbl_v, color=col_v,
+                                        hovertemplate=f"Año {yr_sel}<br>" + "%{label}<br>%{value:,.2f} " + unidad_main + "<extra></extra>",
                                     ),
                                     link=dict(
-                                        source=src_e, target=tgt_e, value=val_e, color=lcol_e,
-                                        hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad_main + "<extra></extra>",
+                                        source=[idx_v[s] for s in lks_v["src"]],
+                                        target=[idx_v[t] for t in lks_v["tgt"]],
+                                        value=lks_v["val"].tolist(),
+                                        color=[hex_to_rgba(cmap_v.get(t, "#22c55e"), 0.45) for t in lks_v["tgt"]],
+                                        hovertemplate=f"Año {yr_sel}<br>" + "%{target.label} → %{source.label}<br>%{value:,.2f} " + unidad_main + "<extra></extra>",
                                     ),
                                 )
                             )
 
-                elif tiene_sankey_v:
-                    half_w = 0.13 if len(anios_sankey_sel) == 2 else 0.16
-                    for yr_sel in sorted(anios_sankey_sel):
-                        row_yr = df_plot_line[df_plot_line["anio"] == yr_sel]
-                        if row_yr.empty:
-                            continue
-                        val_yr = float(row_yr[metrica_main].iloc[0])
-                        x_norm = (float(yr_sel) - x_min) / (x_max - x_min)
-                        y_norm = y_domain_line[0] + (y_domain_line[1] - y_domain_line[0]) * ((val_yr - y_range_low) / (y_range_high - y_range_low))
-                        x0 = max(0.01, min(0.99 - 2 * half_w, x_norm - half_w))
-                        x1 = min(0.99, x0 + 2 * half_w)
-                        y0 = min(0.46, max(0.06, y_norm + 0.02))
-                        y1 = min(0.98, y0 + 0.54)
-
-                        df_y = df[(df["anio"] == yr_sel) & (df[metrica_main] > 0)].copy()
-                        df_y = df_y[(~df_y["estado"].isin(["Nacional", "General"])) & (~df_y["municipio"].isin(["General", "Nacional"]))]
-                        if df_y.empty:
-                            continue
-
-                        top_e = agregar_siacon(df_y, ["estado"]).sort_values(metrica_main, ascending=False).head(top_n_est_sk)
-                        df_y = df_y[df_y["estado"].isin(set(top_e["estado"].tolist()))].copy()
-
-                        if orden_sankey != "Estado → Cultivo → Variedad":
-                            top_m = agregar_siacon(df_y, ["estado", "municipio"]).sort_values(metrica_main, ascending=False).head(top_n_mun_sk)
-                            df_y = df_y[df_y.apply(lambda r: (r["estado"], r["municipio"]) in set(zip(top_m["estado"], top_m["municipio"])), axis=1)].copy()
-
-                        df_y["n_cult"] = "C|" + df_y["cultivo"].astype(str)
-                        df_y["n_var"] = "V|" + df_y["variedad"].astype(str)
-                        df_y["n_est"] = "E|" + df_y["estado"].astype(str)
-                        df_y["n_mun"] = "M|" + df_y["municipio"].astype(str)
-
-                        if orden_sankey == "Cultivo → Variedad → Estado → Municipio":
-                            nivs_v = ["n_mun", "n_est", "n_var", "n_cult"]
-                        elif orden_sankey == "Cultivo → Estado → Variedad → Municipio":
-                            nivs_v = ["n_mun", "n_var", "n_est", "n_cult"]
-                        elif orden_sankey == "Estado → Cultivo → Variedad":
-                            nivs_v = ["n_var", "n_cult", "n_est"]
-                        else:
-                            nivs_v = ["n_mun", "n_est", "n_cult"]
-
-                        lks_v = pd.concat(
-                            [
-                                agregar_siacon(df_y, [nivs_v[i], nivs_v[i + 1]])[[nivs_v[i], nivs_v[i + 1], metrica_main]]
-                                .rename(columns={nivs_v[i]: "src", nivs_v[i + 1]: "tgt", metrica_main: "val"})
-                                for i in range(len(nivs_v) - 1)
-                            ],
-                            ignore_index=True,
-                        )
-                        lks_v = lks_v[lks_v["val"] > 0]
-                        if lks_v.empty:
-                            continue
-
-                        nodos_v = list(dict.fromkeys(lks_v["src"].tolist() + lks_v["tgt"].tolist()))
-                        idx_v = {n: i for i, n in enumerate(nodos_v)}
-                        cnt_v = {"C": 0, "V": 0, "E": 0, "M": 0}
-                        lbl_v, col_v, cmap_v = [], [], {}
-                        for n in nodos_v:
-                            pf, et = n.split("|", 1)
-                            pal = PALETAS_SANKEY.get(pf, ["#64748b"])
-                            hx = pal[cnt_v.get(pf, 0) % len(pal)]
-                            cnt_v[pf] = cnt_v.get(pf, 0) + 1
-                            lbl_v.append(et)
-                            col_v.append(hx)
-                            cmap_v[n] = hx
-
-                        fig_line.add_trace(
-                            go.Sankey(
-                                orientation="v",
-                                arrangement="snap",
-                                domain=dict(x=[x0, x1], y=[y0, y1]),
-                                node=dict(
-                                    pad=8, thickness=12, line=dict(color="#0b1325", width=0.6),
-                                    label=lbl_v, color=col_v,
-                                    hovertemplate=f"Año {yr_sel}<br>" + "%{label}<br>%{value:,.2f} " + unidad_main + "<extra></extra>",
-                                ),
-                                link=dict(
-                                    source=[idx_v[s] for s in lks_v["src"]],
-                                    target=[idx_v[t] for t in lks_v["tgt"]],
-                                    value=lks_v["val"].tolist(),
-                                    color=[hex_to_rgba(cmap_v.get(t, "#22c55e"), 0.45) for t in lks_v["tgt"]],
-                                    hovertemplate=f"Año {yr_sel}<br>" + "%{target.label} → %{source.label}<br>%{value:,.2f} " + unidad_main + "<extra></extra>",
-                                ),
-                            )
-                        )
-
-                layout_kwargs = dict(
-                    template="plotly_dark",
-                    plot_bgcolor="#0b1325",
-                    paper_bgcolor="#0b1325",
-                    hovermode="closest",
-                    barmode="group",
-                    font=dict(color="#ffffff", size=10),
-                    legend=dict(font=dict(color="#ffffff"), orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0),
-                    hoverlabel=dict(bgcolor="#1e293b", font=dict(color="#ffffff")),
-                    xaxis=dict(title=dict(text="Año", font=dict(color="#ffffff", size=12)), tickfont=dict(color="#ffffff", size=11), showgrid=False, zeroline=False, dtick=1, range=[x_min, x_max]),
-                    yaxis=dict(title=dict(text=f"<b>{metrica_main}</b>", font=dict(color="#ffffff", size=12)), tickfont=dict(color="#ffffff", size=11), showgrid=False, zeroline=False, domain=y_domain_line, range=[y_range_low, y_range_high]),
-                    margin=dict(l=20, r=20, t=30, b=20),
-                    height=680 if tiene_sankey_v else 450,
-                )
-                if len(cols_to_plot) == 2:
-                    layout_kwargs["yaxis2"] = dict(
-                        title=dict(text=f"<b>{cols_to_plot[1]}</b>", font=dict(color="#00ACC1", size=12)),
-                        tickfont=dict(color="#00ACC1", size=11),
-                        overlaying="y", side="right", showgrid=False, zeroline=False,
+                    layout_kwargs = dict(
+                        template="plotly_dark",
+                        plot_bgcolor="#0b1325",
+                        paper_bgcolor="#0b1325",
+                        hovermode="closest",
+                        barmode="group",
+                        font=dict(color="#ffffff", size=10),
+                        legend=dict(font=dict(color="#ffffff"), orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0),
+                        hoverlabel=dict(bgcolor="#1e293b", font=dict(color="#ffffff")),
+                        xaxis=dict(title=dict(text="Año", font=dict(color="#ffffff", size=12)), tickfont=dict(color="#ffffff", size=11), showgrid=False, zeroline=False, dtick=1, range=[x_min, x_max]),
+                        yaxis=dict(title=dict(text=f"<b>{metrica_main}</b>", font=dict(color="#ffffff", size=12)), tickfont=dict(color="#ffffff", size=11), showgrid=False, zeroline=False, domain=y_domain_line, range=[y_range_low, y_range_high]),
+                        margin=dict(l=20, r=20, t=30, b=20),
+                        height=680 if tiene_sankey_v else 450,
                     )
-
-                fig_line.update_layout(**layout_kwargs)
-                st.plotly_chart(fig_line, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART)
-
-            with g_col2:
-                for metrica_activa in cols_to_plot:
-                    unidad = UNIDADES_METRICAS.get(metrica_activa, "")
-                    st.markdown(f"### 📊 Top {metrica_activa} ({unidad}) - {ultimo_anio}")
-
-                    df_last = df[df["anio"] == ultimo_anio]
-                    agrupacion = "municipio" if estado_input != "Todos" else "estado"
-                    df_bar = agregar_siacon(df_last, [agrupacion]).sort_values(metrica_activa, ascending=False).head(10)
-
-                    escala_top = [[0.00, "#86cfa5"], [0.50, "#269b63"], [1.00, "#f2c14e"]]
-                    max_bar = float(df_bar[metrica_activa].max()) if not df_bar.empty else 0.0
-                    fig_bar = px.bar(
-                        df_bar, x=metrica_activa, y=agrupacion, orientation="h",
-                        color=metrica_activa, color_continuous_scale=escala_top,
-                        range_color=(0, max_bar if max_bar > 0 else 1), text=metrica_activa,
-                    )
-                    fig_bar.update_traces(
-                        texttemplate="%{text:,.2f}", textposition="outside",
-                        textfont=dict(color="#ffffff", size=12), cliponaxis=False,
-                        marker_line_width=0, hovertemplate="%{y}<br>%{x:,.2f}<extra></extra>",
-                    )
-                    fig_bar.update_layout(
-                        template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                        font=dict(color="#ffffff"), hoverlabel=dict(bgcolor="#1e293b", font=dict(color="#ffffff")),
-                        xaxis=dict(title="", tickfont=dict(color="#ffffff"), showgrid=False, zeroline=False),
-                        yaxis=dict(title="", autorange="reversed", tickfont=dict(color="#ffffff", size=12), showgrid=False, zeroline=False),
-                        showlegend=False, coloraxis_showscale=False,
-                        margin=dict(l=10, r=95, t=15, b=20),
-                        height=320 if len(cols_to_plot) > 1 else 560,
-                    )
-                    st.plotly_chart(fig_bar, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART)
-
-            # -----------------------------------------------------------------
-            # SANKEY ENTRELAZADO DE VARIACIÓN (2 AÑOS)
-            # -----------------------------------------------------------------
-            st.markdown("### ⚖️ Entrelazado de Variación entre 2 Años (Sankey Comparativo)")
-            if len(anios_disp_todos) >= 2:
-                anios_sel_ord = sorted(anios_sankey_sel) if len(anios_sankey_sel) == 2 else [anios_disp_todos[0], anios_disp_todos[-1]]
-                cmp_c1, cmp_c2, cmp_c3, cmp_c4 = st.columns(4)
-                with cmp_c1:
-                    anio_cmp_1 = st.selectbox("📅 Año inicial", anios_disp_todos, index=anios_disp_todos.index(anios_sel_ord[0]), key="sankey_cmp_a1")
-                with cmp_c2:
-                    anio_cmp_2 = st.selectbox("📅 Año final", anios_disp_todos, index=anios_disp_todos.index(anios_sel_ord[1]), key="sankey_cmp_a2")
-                with cmp_c3:
-                    var_cmp_sel = st.selectbox("🔎 Variable a entrelazar", ["Estado", "Cultivo", "Variedad", "Municipio"], key="sankey_cmp_var")
-                with cmp_c4:
-                    top_n_cmp = st.slider("🏆 Top elementos", min_value=3, max_value=20, value=10, step=1, key="sankey_cmp_top")
-
-                if anio_cmp_1 == anio_cmp_2:
-                    st.info("Selecciona dos años distintos para visualizar el entrelazado de variación.")
-                else:
-                    col_dim_cmp = var_cmp_sel.lower()
-                    for metrica_cmp in cols_to_plot:
-                        unidad_cmp = UNIDADES_METRICAS.get(metrica_cmp, "")
-                        df_c = df[df["anio"].isin([anio_cmp_1, anio_cmp_2])].copy()
-                        df_c = df_c[~df_c[col_dim_cmp].isin(["Nacional", "General"])]
-                        df_c["entidad_cmp"] = (
-                            df_c["municipio"].astype(str) + " (" + df_c["estado"].astype(str).str[:3] + ".)"
-                            if col_dim_cmp == "municipio"
-                            else df_c[col_dim_cmp].astype(str)
+                    if len(cols_to_plot) == 2:
+                        layout_kwargs["yaxis2"] = dict(
+                            title=dict(text=f"<b>{cols_to_plot[1]}</b>", font=dict(color="#00ACC1", size=12)),
+                            tickfont=dict(color="#00ACC1", size=11),
+                            overlaying="y", side="right", showgrid=False, zeroline=False,
                         )
-                        df_c_agg = agregar_siacon(df_c, ["entidad_cmp", "anio"])
-                        piv_c = df_c_agg.pivot_table(index="entidad_cmp", columns="anio", values=metrica_cmp, aggfunc="first", fill_value=0.0).reset_index()
-                        for y_chk in (anio_cmp_1, anio_cmp_2):
-                            if y_chk not in piv_c.columns:
-                                piv_c[y_chk] = 0.0
-                        piv_c["total_ref"] = piv_c[anio_cmp_1] + piv_c[anio_cmp_2]
-                        piv_c = piv_c[piv_c["total_ref"] > 0].sort_values("total_ref", ascending=False).head(top_n_cmp)
 
-                        if piv_c.empty:
-                            st.info(f"Sin datos comparables para {metrica_cmp} entre {anio_cmp_1} y {anio_cmp_2}.")
-                            continue
+                    fig_line.update_layout(**layout_kwargs)
+                    st.plotly_chart(fig_line, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART)
 
-                        nodos_cmp = [f"Año {anio_cmp_1}"]
-                        colores_nodos_cmp = ["#3b82f6"]
-                        sources_cmp, targets_cmp, values_cmp, colores_links_cmp = [], [], [], []
-                        idx_anio_2 = len(piv_c) + 1
-
-                        for i_row, (_, r_c) in enumerate(piv_c.iterrows(), start=1):
-                            v1, v2 = float(r_c[anio_cmp_1]), float(r_c[anio_cmp_2])
-                            if v1 > 0:
-                                pct = ((v2 - v1) / v1) * 100.0
-                                lbl_ent = f"{r_c['entidad_cmp']} ({'+' if pct >= 0 else ''}{pct:.1f}%)"
-                                color_ent = "#22c55e" if pct >= 0 else "#ef4444"
-                            else:
-                                lbl_ent, color_ent = f"{r_c['entidad_cmp']} (Nuevo)", "#22c55e"
-
-                            nodos_cmp.append(lbl_ent)
-                            colores_nodos_cmp.append(color_ent)
-                            if v1 > 0:
-                                sources_cmp.append(0)
-                                targets_cmp.append(i_row)
-                                values_cmp.append(v1)
-                                colores_links_cmp.append(hex_to_rgba(color_ent, 0.38))
-                            if v2 > 0:
-                                sources_cmp.append(i_row)
-                                targets_cmp.append(idx_anio_2)
-                                values_cmp.append(v2)
-                                colores_links_cmp.append(hex_to_rgba(color_ent, 0.55))
-
-                        nodos_cmp.append(f"Año {anio_cmp_2}")
-                        colores_nodos_cmp.append("#f59e0b")
-
-                        fig_cmp = go.Figure(
-                            data=[
-                                go.Sankey(
-                                    arrangement="snap",
-                                    node=dict(
-                                        pad=16, thickness=20, line=dict(color="#0b1325", width=1.0),
-                                        label=nodos_cmp, color=colores_nodos_cmp,
-                                        hovertemplate="%{label}<br>%{value:,.2f} " + unidad_cmp + "<extra></extra>",
-                                    ),
-                                    link=dict(
-                                        source=sources_cmp, target=targets_cmp, value=values_cmp, color=colores_links_cmp,
-                                        hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad_cmp + "<extra></extra>",
-                                    ),
-                                )
-                            ]
-                        )
-                        fig_cmp.update_layout(
-                            title=dict(text=f"Variación {anio_cmp_1} vs {anio_cmp_2} por {var_cmp_sel} — {metrica_cmp} ({unidad_cmp})", font=dict(color="#ffffff", size=16)),
-                            font=dict(color="#ffffff", size=12), paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
-                            margin=dict(l=15, r=15, t=48, b=15), height=460,
-                        )
-                        st.plotly_chart(fig_cmp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key=f"sankey_cmp_{metrica_cmp}")
-            else:
-                st.info("Amplía el rango de años en la Sección 1 para comparar al menos 2 años.")
-
-            # -----------------------------------------------------------------
-            # FLUJO DE DISTRIBUCIÓN (SANKEY INTERACTIVO)
-            # -----------------------------------------------------------------
-            st.markdown("### 🔀 Flujo de Distribución (Sankey)")
-
-            if "sankey_focus_var" not in st.session_state:
-                st.session_state["sankey_focus_var"] = None
-            if "sankey_focus_est" not in st.session_state:
-                st.session_state["sankey_focus_est"] = None
-
-            sk_c1, sk_c2, sk_c3, sk_c4 = st.columns(4)
-            with sk_c1:
-                anios_disponibles_sk = sorted(df["anio"].dropna().unique().tolist(), reverse=True)
-                opciones_anio_sk = [f"Último año ({int(ultimo_anio)})", "Todos los años del rango"] + [str(int(a)) for a in anios_disponibles_sk]
-                anio_sankey_sel_flujo = st.selectbox("📅 Año para el Sankey", opciones_anio_sk, key="sankey_anio_sel_flujo")
-
-            if anio_sankey_sel_flujo == "Todos los años del rango":
-                df_sk_base, sufijo_anio_sk = df.copy(), f"{anios[0]}-{anios[1]}"
-            elif anio_sankey_sel_flujo.startswith("Último año"):
-                df_sk_base, sufijo_anio_sk = df[df["anio"] == ultimo_anio].copy(), str(int(ultimo_anio))
-            else:
-                anio_elegido_sk = int(anio_sankey_sel_flujo)
-                df_sk_base, sufijo_anio_sk = df[df["anio"] == anio_elegido_sk].copy(), str(anio_elegido_sk)
-
-            with sk_c2:
-                orden_sankey_flujo = st.selectbox("🔄 Orden del flujo", list(FLUJOS_SANKEY_CONFIG.keys()), key="sankey_orden_flujo_completo")
-
-            dims_flujo_activo = FLUJOS_SANKEY_CONFIG[orden_sankey_flujo]
-            dim_slider_1, dim_slider_2 = dims_flujo_activo[-2], dims_flujo_activo[-1]
-
-            with sk_c3:
-                top_n_s1 = _render_slider_dim(df_sk_base, dim_slider_1, "sankey_flujo_s1")
-            with sk_c4:
-                top_n_s2 = _render_slider_dim(df_sk_base, dim_slider_2, "sankey_flujo_s2")
-
-            vars_disp_sk = sorted([v for v in df_sk_base["variedad"].dropna().unique().tolist() if str(v).strip() != ""])
-            ests_disp_sk = sorted([e for e in df_sk_base["estado"].dropna().unique().tolist() if e not in ("Nacional", "General")])
-
-            if st.session_state["sankey_focus_var"] not in vars_disp_sk:
-                st.session_state["sankey_focus_var"] = None
-            if st.session_state["sankey_focus_est"] not in ests_disp_sk:
-                st.session_state["sankey_focus_est"] = None
-
-            fk_c1, fk_c2, fk_c3 = st.columns([2, 2, 1])
-            with fk_c1:
-                idx_var = (vars_disp_sk.index(st.session_state["sankey_focus_var"]) + 1) if st.session_state["sankey_focus_var"] in vars_disp_sk else 0
-                sel_var_foco = st.selectbox("🔍 Enfocar Variedad", ["Todas"] + vars_disp_sk, index=idx_var, key="sankey_sel_var_foco")
-                st.session_state["sankey_focus_var"] = None if sel_var_foco == "Todas" else sel_var_foco
-            with fk_c2:
-                idx_est = (ests_disp_sk.index(st.session_state["sankey_focus_est"]) + 1) if st.session_state["sankey_focus_est"] in ests_disp_sk else 0
-                sel_est_foco = st.selectbox("🔍 Enfocar Estado", ["Todos"] + ests_disp_sk, index=idx_est, key="sankey_sel_est_foco")
-                st.session_state["sankey_focus_est"] = None if sel_est_foco == "Todos" else sel_est_foco
-            with fk_c3:
-                st.write("")
-                if st.button("🔄 Restablecer vista", key="btn_reset_sankey", use_container_width=True):
-                    st.session_state["sankey_focus_var"] = None
-                    st.session_state["sankey_focus_est"] = None
-                    st.rerun()
-
-            for metrica_activa in cols_to_plot:
-                unidad = UNIDADES_METRICAS.get(metrica_activa, "")
-                df_m = df_sk_base[df_sk_base[metrica_activa] > 0].copy()
-                if "estado" in dims_flujo_activo:
-                    df_m = df_m[~df_m["estado"].isin(["Nacional", "General"])]
-                if "municipio" in dims_flujo_activo:
-                    df_m = df_m[~df_m["municipio"].isin(["General", "Nacional"])]
-                if st.session_state["sankey_focus_var"]:
-                    df_m = df_m[df_m["variedad"] == st.session_state["sankey_focus_var"]].copy()
-                if st.session_state["sankey_focus_est"]:
-                    df_m = df_m[df_m["estado"] == st.session_state["sankey_focus_est"]].copy()
-
-                if df_m.empty:
-                    st.info(f"Sin datos positivos para construir el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
-                    continue
-
-                for dim_lim, val_lim in ((dim_slider_1, top_n_s1), (dim_slider_2, top_n_s2)):
-                    if dim_lim == "estado" and st.session_state["sankey_focus_est"]:
-                        continue
-                    if dim_lim == "variedad" and st.session_state["sankey_focus_var"]:
-                        continue
-                    df_m = _filtrar_top_dim(df_m, dim_lim, val_lim, metrica_activa)
-
-                if df_m.empty:
-                    st.info(f"Sin datos suficientes tras aplicar el límite de {META_DIM_SANKEY[dim_slider_2]['plural']}.")
-                    continue
-
-                n_final_s2 = _contar_unicos_dim(df_m, dim_slider_2)
-                etiqueta_alcance = f"Top {n_final_s2} {META_DIM_SANKEY[dim_slider_2]['plural']}"
-
-                df_m["n_cult"] = "C|" + df_m["cultivo"].astype(str)
-                df_m["n_var"] = "V|" + df_m["variedad"].astype(str)
-                df_m["n_est"] = "E|" + df_m["estado"].astype(str)
-                df_m["n_mun"] = "M|" + df_m["municipio"].astype(str) + " (" + df_m["estado"].astype(str).str[:3] + ".)"
-
-                niveles = [META_DIM_SANKEY[d]["col_node"] for d in dims_flujo_activo]
-                links_list = []
-                for idx_niv in range(len(niveles) - 1):
-                    col_src, col_tgt = niveles[idx_niv], niveles[idx_niv + 1]
-                    l_df = (
-                        agregar_siacon(df_m, [col_src, col_tgt])[[col_src, col_tgt, metrica_activa]]
-                        .rename(columns={col_src: "src", col_tgt: "tgt", metrica_activa: "val"})
-                    )
-                    links_list.append(l_df)
-
-                links_df = pd.concat(links_list, ignore_index=True)
-                links_df = links_df[links_df["val"] > 0]
-                if links_df.empty:
-                    st.info(f"Sin enlaces suficientes para el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
-                    continue
-
-                nodos_unicos = list(dict.fromkeys(links_df["src"].tolist() + links_df["tgt"].tolist()))
-                idx_map = {n: i for i, n in enumerate(nodos_unicos)}
-                contadores_nivel = {"C": 0, "V": 0, "E": 0, "M": 0}
-                node_labels, node_colors, node_color_map = [], [], {}
-
-                for n in nodos_unicos:
-                    prefijo, etiqueta = n.split("|", 1)
-                    paleta = PALETAS_SANKEY.get(prefijo, ["#64748b"])
-                    c_hex = paleta[contadores_nivel.get(prefijo, 0) % len(paleta)]
-                    contadores_nivel[prefijo] = contadores_nivel.get(prefijo, 0) + 1
-                    node_labels.append(etiqueta)
-                    node_colors.append(c_hex)
-                    node_color_map[n] = c_hex
-
-                link_colors = [hex_to_rgba(node_color_map.get(s, "#94a3b8"), 0.42) for s in links_df["src"]]
-
-                foco_desc = []
-                if st.session_state["sankey_focus_var"]:
-                    foco_desc.append(f"Variedad: {st.session_state['sankey_focus_var']}")
-                if st.session_state["sankey_focus_est"]:
-                    foco_desc.append(f"Estado: {st.session_state['sankey_focus_est']}")
-                foco_txt = f" | {' · '.join(foco_desc)}" if foco_desc else ""
-
-                col_a_prefijo = {"cultivo": "C", "variedad": "V", "estado": "E", "municipio": "M"}
-                prefijos_orden = [col_a_prefijo[d] for d in dims_flujo_activo]
-                n_cols_sk = len(prefijos_orden)
-
-                tot_src = links_df.groupby("src")["val"].sum().to_dict()
-                tot_tgt = links_df.groupby("tgt")["val"].sum().to_dict()
-                val_nodo = {n: max(tot_src.get(n, 0.0), tot_tgt.get(n, 0.0)) for n in nodos_unicos}
-
-                nodos_por_col = {p: [] for p in prefijos_orden}
-                for n in nodos_unicos:
-                    p_n = n.split("|", 1)[0]
-                    if p_n in nodos_por_col:
-                        nodos_por_col[p_n].append(n)
-                for p_n in nodos_por_col:
-                    nodos_por_col[p_n].sort(key=lambda x: val_nodo.get(x, 0.0), reverse=True)
-
-                x_dom_0, x_dom_1, y_dom_0, y_dom_1 = 0.20, 0.80, 0.04, 0.90
-                node_x_pos, node_y_pos, node_labels_plot, anotaciones_ext = [], [], [], []
-                nombres_nivel = {"C": "Cultivo", "V": "Variedad", "E": "Estado", "M": "Municipio"}
-
-                for col_i, pref_col in enumerate(prefijos_orden):
-                    x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sk - 1 else col_i / (n_cols_sk - 1))
-                    anotaciones_ext.append(
-                        dict(
-                            x=x_dom_0 + x_col_rel * (x_dom_1 - x_dom_0), y=0.96, xref="paper", yref="paper",
-                            text=f"<b>{nombres_nivel.get(pref_col, '')}</b>", showarrow=False, xanchor="center",
-                            font=dict(color="#d4af37", size=12),
-                        )
-                    )
-
-                for n in nodos_unicos:
-                    pref_n, etiq_n = n.split("|", 1)
-                    col_i = prefijos_orden.index(pref_n)
-                    lista_col = nodos_por_col[pref_n]
-                    pos_i, n_en_col = lista_col.index(n), len(lista_col)
-                    x_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sk - 1 else col_i / (n_cols_sk - 1))
-                    y_rel = 0.5 if n_en_col == 1 else (0.04 + 0.92 * (pos_i / (n_en_col - 1)))
-                    node_x_pos.append(x_rel)
-                    node_y_pos.append(y_rel)
-                    y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
-
-                    if col_i == 0:
-                        node_labels_plot.append("")
-                        anotaciones_ext.append(dict(x=x_dom_0 - 0.015, y=y_paper, xref="paper", yref="paper", text=etiq_n, showarrow=False, xanchor="right", yanchor="middle", font=dict(color="#ffffff", size=11)))
-                    elif col_i == n_cols_sk - 1:
-                        node_labels_plot.append("")
-                        anotaciones_ext.append(dict(x=x_dom_1 + 0.015, y=y_paper, xref="paper", yref="paper", text=etiq_n, showarrow=False, xanchor="left", yanchor="middle", font=dict(color="#ffffff", size=11)))
-                    else:
-                        node_labels_plot.append(etiq_n)
-
-                fig_sankey = go.Figure(
-                    data=[
-                        go.Sankey(
-                            arrangement="freeform",
-                            domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
-                            node=dict(
-                                pad=18, thickness=20, line=dict(color="#0b1325", width=1.0),
-                                label=node_labels_plot, x=node_x_pos, y=node_y_pos,
-                                color=node_colors, customdata=node_labels,
-                                hovertemplate="%{customdata}<br>Total: %{value:,.2f} " + unidad + "<extra></extra>",
-                            ),
-                            link=dict(
-                                source=[idx_map[s] for s in links_df["src"]],
-                                target=[idx_map[t] for t in links_df["tgt"]],
-                                value=links_df["val"].tolist(), color=link_colors,
-                                hovertemplate="%{source.customdata} → %{target.customdata}<br>%{value:,.2f} " + unidad + "<extra></extra>",
-                            ),
-                        )
-                    ]
-                )
-                fig_sankey.update_layout(
-                    title=dict(text=f"Sankey de {metrica_activa} ({unidad}) — {sufijo_anio_sk} ({etiqueta_alcance}{foco_txt})", font=dict(color="#ffffff", size=16)),
-                    font=dict(color="#ffffff", size=12), paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
-                    annotations=anotaciones_ext, uirevision=f"sankey_{metrica_activa}_{orden_sankey_flujo}_{sufijo_anio_sk}",
-                    margin=dict(l=20, r=20, t=55, b=20), height=540,
-                )
-                st.plotly_chart(fig_sankey, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key=f"sankey_chart_flujo_{metrica_activa}")
-
-            # -----------------------------------------------------------------
-            # RESUMEN DETALLADO POR VARIABLE, VARIACIÓN ANUAL Y TMAC (CAGR)
-            # -----------------------------------------------------------------
-            st.markdown("### 📋 Resumen Detallado por Variable, Variación Anual y TMAC")
-            df_resumen = agregar_siacon(df, ["anio"]).sort_values("anio")
-
-            cols_metric_cards = st.columns(len(cols_to_plot))
-            for idx, m_label in enumerate(cols_to_plot):
-                with cols_metric_cards[idx]:
-                    with st.container(border=True):
-                        tmac = None
-                        if len(df_resumen) >= 2:
-                            tmac = calcular_tmac(
-                                float(df_resumen[m_label].iloc[0]),
-                                float(df_resumen[m_label].iloc[-1]),
-                                int(df_resumen["anio"].iloc[-1]) - int(df_resumen["anio"].iloc[0]),
-                            )
-                        tmac_txt = f" | TMAC: {'+' if tmac >= 0 else ''}{tmac:.2f}%" if tmac is not None else ""
-                        st.markdown(f"#### 📊 {m_label.upper()}{tmac_txt}")
-                        st.markdown("---")
-
-                        val_anterior = None
-                        for _, row in df_resumen.iterrows():
-                            val_actual = float(row[m_label])
-                            anio_actual = int(row["anio"])
-
-                            if val_anterior is not None and val_anterior != 0:
-                                var_pct = ((val_actual - val_anterior) / abs(val_anterior)) * 100
-                                if var_pct > 0:
-                                    badge = f"<span style='color: #4ade80; font-weight: 600; margin-left: 6px;'>▲ +{var_pct:.1f}%</span>"
-                                elif var_pct < 0:
-                                    badge = f"<span style='color: #f87171; font-weight: 600; margin-left: 6px;'>▼ {var_pct:.1f}%</span>"
-                                else:
-                                    badge = "<span style='color: #94a3b8; font-weight: 600; margin-left: 6px;'>0.0%</span>"
-                            else:
-                                badge = "<span style='color: #94a3b8; font-weight: 600; margin-left: 6px;'>Base</span>"
-
-                            val_anterior = val_actual
-                            st.markdown(
-                                f"""
-                                <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px;'>
-                                    <span style='color: #8b9bb4; font-weight: bold;'>Año {anio_actual}:</span>
-                                    <div style='text-align: right;'>
-                                        <span style='color: #ffffff; font-weight: bold;'>{val_actual:,.2f}</span>{badge}
-                                    </div>
-                                </div>
-                                """,
-                                unsafe_allow_html=True,
-                            )
-        else:
-            st.info("No se encontraron registros en la Base de Datos para esta combinación exacta de filtros.")
-    except Exception as e:
-        st.warning(f"Error consultando la base de datos: {e}")
-
-st.markdown("---")
-
-# -----------------------------------------------------------------------------
-# 5. SECCIÓN 2: MAPAS Y GENERACIÓN DE INTELIGENCIA
-# -----------------------------------------------------------------------------
-st.markdown("<h4 style='color: #d4af37 !important;'>2. Mapa y Reporte</h4>", unsafe_allow_html=True)
-st.caption("Genera mapas ponderados y análisis agroclimático.")
-
-c9, c10, c11, c12 = st.columns(4)
-with c9:
-    nivel = st.selectbox("🌐 NIVEL DE MAPEO", ["Municipal", "Estatal"], index=0)
-with c10:
-    st.write("")
-    generar_mapa = st.checkbox("🗺️ GENERAR MAPA", value=True)
-with c11:
-    anios_mapa = st.multiselect("📅 AÑOS MAPA", [str(y) for y in range(2003, 2026)], default=["2024"], disabled=not generar_mapa)
-with c12:
-    tipo_etiqueta = st.selectbox("🏷️ TOP 10 DESTACADOS", ["Mostrar Puntos y Tabla", "Ocultar"], disabled=not generar_mapa)
-
-API_URL = "https://siacon-api-2m6lhlkauq-uc.a.run.app/consulta"
-BASE_FILE_URL = "https://siacon-api-2m6lhlkauq-uc.a.run.app/archivos/"
-
-st.write("")
-col_btn1, col_btn2 = st.columns(2)
-with col_btn1:
-    btn_mapa_rapido = st.button("🗺️ Generar Solo Mapa (Rápido)", type="secondary", use_container_width=True)
-with col_btn2:
-    btn_ia_completo = st.button("🚀 Análisis (Excel)", type="primary", use_container_width=True)
-
-if btn_mapa_rapido:
-    if not generar_mapa or not anios_mapa:
-        st.error("⚠️ Activa 'Generar Mapa' y selecciona al menos un año.")
-    elif not datos_disponibles:
-        st.error("⚠️ No hay datos disponibles para dibujar el mapa. Verifica tus filtros en la Sección 1.")
-    elif geo_estados_data is None or geo_municipios_data is None:
-        st.error("⚠️ No se encontraron los archivos GeoJSON en el repositorio.")
-    else:
-        with st.spinner("🗺️ Renderizando mapas..."):
-            st.markdown("---")
-            for anio_mapa_str in sorted(anios_mapa):
-                anio_mapa = int(anio_mapa_str)
-                df_mapa_anio = df[df["anio"] == anio_mapa]
-                if df_mapa_anio.empty:
-                    st.warning(f"No hay datos registrados para el año {anio_mapa} con estos filtros.")
-                    continue
-
-                for metrica_activa in metricas_seleccionadas:
-                    with st.container():
+                with g_col2:
+                    for metrica_activa in cols_to_plot:
                         unidad = UNIDADES_METRICAS.get(metrica_activa, "")
-                        st.markdown(f"<h3 style='text-align: center; color: #e2e8f0; margin-bottom: 20px;'>🗺️ Distribución de {metrica_activa} ({unidad}) - {anio_mapa}</h3>", unsafe_allow_html=True)
+                        st.markdown(f"### 📊 Top {metrica_activa} ({unidad}) - {ultimo_anio}")
 
-                        geojson_usar = geo_estados_data if nivel == "Estatal" else geo_municipios_data
-                        columna_df = "estado" if nivel == "Estatal" else "municipio"
-                        group_cols = [columna_df, "estado"] if nivel == "Municipal" else [columna_df]
+                        df_last = df[df["anio"] == ultimo_anio]
+                        agrupacion = "municipio" if estado_input != "Todos" else "estado"
+                        df_bar = agregar_siacon(df_last, [agrupacion]).sort_values(metrica_activa, ascending=False).head(10)
 
-                        df_agrupado = agregar_siacon(df_mapa_anio, group_cols)
-                        df_agrupado = df_agrupado[~df_agrupado[columna_df].isin(["Nacional", "General"])]
-
-                        def limpiar_estado(nombre_estado):
-                            if not isinstance(nombre_estado, str):
-                                return ""
-                            n = "".join(c for c in unicodedata.normalize("NFD", nombre_estado.lower()) if unicodedata.category(c) != "Mn")
-                            for orig, rep in [
-                                ("veracruz de ignacio de la llave", "veracruz"),
-                                ("coahuila de zaragoza", "coahuila"),
-                                ("michoacan de ocampo", "michoacan"),
-                                ("estado de mexico", "mexico"),
-                            ]:
-                                n = n.replace(orig, rep)
-                            return n.strip()
-
-                        if nivel == "Municipal" and "estado" in df_agrupado.columns:
-                            df_agrupado["estado_limpio"] = df_agrupado["estado"].apply(limpiar_estado)
-
-                        mapa_estados = {}
-                        if nivel == "Municipal" and geo_estados_data:
-                            for f_est in geo_estados_data["features"]:
-                                cve = f_est["properties"].get("CVEGEO") or f_est["properties"].get("CVE_ENT")
-                                nom = f_est["properties"].get("NOMGEO") or f_est["properties"].get("NOM_ENT")
-                                if cve and nom:
-                                    mapa_estados[cve] = nom
-
-                        geo_records = []
-                        for f in geojson_usar["features"]:
-                            record = {"id": f["id"], columna_df: f["properties"].get("NOMGEO", "")}
-                            if nivel == "Municipal":
-                                cve_ent = f["properties"].get("CVE_ENT") or (f["properties"].get("CVEGEO", "")[:2] if len(f["properties"].get("CVEGEO", "")) >= 2 else None)
-                                estado_geo = mapa_estados.get(cve_ent, "")
-                                record["estado_geo"] = estado_geo
-                                record["estado_limpio"] = limpiar_estado(estado_geo)
-                            geo_records.append(record)
-
-                        df_all = pd.DataFrame(geo_records)
-                        if nivel == "Municipal" and "estado_limpio" in df_all.columns and "estado_limpio" in df_agrupado.columns:
-                            df_plot_map = pd.merge(df_all, df_agrupado, on=[columna_df, "estado_limpio"], how="left").fillna({metrica_activa: 0})
-                        else:
-                            df_plot_map = pd.merge(df_all, df_agrupado, on=columna_df, how="left").fillna({metrica_activa: 0})
-
-                        valores_positivos = pd.to_numeric(df_plot_map[metrica_activa], errors="coerce").fillna(0)
-                        valores_positivos = valores_positivos[valores_positivos > 0]
-                        limite_color = max(float(valores_positivos.quantile(0.98)) if not valores_positivos.empty else 1.0, 1e-9)
-
-                        try:
-                            fig_mapa = px.choropleth(
-                                df_plot_map, geojson=geojson_usar, locations="id", color=metrica_activa,
-                                color_continuous_scale=[[0.00, "#f1f5f9"], [0.10, "#d9f0a3"], [0.25, "#addd8e"], [0.45, "#78c679"], [0.65, "#41ab5d"], [0.82, "#238443"], [1.00, "#005a32"]],
-                                range_color=(0, limite_color), hover_name=columna_df,
-                                hover_data={metrica_activa: ":,.2f", "id": False, "estado": False},
-                            )
-
-                            if nivel == "Municipal":
-                                fig_mapa.update_traces(marker_line_width=0.1, marker_line_color="rgba(255, 255, 255, 0.2)")
-                                estados_nombres = [f["properties"].get("NOMGEO", "") for f in geo_estados_data["features"]]
-                                fig_mapa.add_trace(
-                                    go.Choropleth(
-                                        geojson=geo_estados_data, locations=estados_nombres, featureidkey="properties.NOMGEO",
-                                        z=[0] * len(estados_nombres), colorscale=[[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0)"]],
-                                        marker_line_width=1.0, marker_line_color="rgba(30, 41, 59, 0.4)", showscale=False, hoverinfo="skip",
-                                    )
-                                )
-                            else:
-                                fig_mapa.update_traces(marker_line_width=0.8, marker_line_color="rgba(255, 255, 255, 0.5)")
-
-                            df_top = pd.DataFrame()
-                            if tipo_etiqueta != "Ocultar":
-                                df_top = df_plot_map[df_plot_map[metrica_activa] > 0].sort_values(metrica_activa, ascending=False).drop_duplicates(subset=[columna_df]).head(10)
-                                lats, lons, texts = [], [], []
-                                for _, row in df_top.iterrows():
-                                    val_num = row[metrica_activa]
-                                    nombre_display = f"{row[columna_df]}, {row['estado']}" if nivel == "Municipal" and pd.notna(row.get("estado")) else str(row[columna_df])
-                                    txt = f"{nombre_display}: {val_num:,.2f} {unidad}"
-                                    for f in geojson_usar["features"]:
-                                        if f["id"] == row["id"] and f.get("geometry"):
-                                            all_lons, all_lats = [], []
-                                            def extract_points(coords_list):
-                                                if not coords_list:
-                                                    return
-                                                if isinstance(coords_list[0], (int, float)):
-                                                    all_lons.append(coords_list[0])
-                                                    all_lats.append(coords_list[1])
-                                                else:
-                                                    for item in coords_list:
-                                                        extract_points(item)
-                                            extract_points(f["geometry"].get("coordinates", []))
-                                            if all_lons and all_lats:
-                                                lons.append((min(all_lons) + max(all_lons)) / 2)
-                                                lats.append((min(all_lats) + max(all_lats)) / 2)
-                                                texts.append(txt)
-                                            break
-                                if lats and lons:
-                                    fig_mapa.add_scattergeo(lon=lons, lat=lats, hovertext=texts, mode="markers", marker=dict(size=5, color="#ef4444", line=dict(width=1, color="#ffffff")), name="Top 10")
-
-                            fig_mapa.update_geos(visible=False, projection_type="mercator", lonaxis_range=[-118.5, -86.0], lataxis_range=[14.0, 33.2], bgcolor="rgba(0,0,0,0)")
-                            fig_mapa.update_layout(
-                                height=520, margin={"r": 10, "t": 10, "l": 10, "b": 10}, paper_bgcolor="#0b1325", plot_bgcolor="#0b1325", font=dict(color="#ffffff"),
-                                geo=dict(bgcolor="rgba(0,0,0,0)", domain=dict(x=[0.0, 1.0], y=[0.0, 1.0])),
-                                coloraxis_colorbar=dict(title=dict(text=unidad, font=dict(color="#ffffff")), tickfont=dict(color="#ffffff"), len=0.75, thickness=14),
-                            )
-
-                            plotly_map_config = {
-                                "displaylogo": False,
-                                "toImageButtonOptions": {"format": "png", "filename": f"mapa_{metrica_activa.lower().replace(' ', '_')}_{anio_mapa}", "height": 900, "width": 1600, "scale": 3},
-                            }
-                            map_col, table_col = st.columns([4.8, 1.4])
-                            with map_col:
-                                st.plotly_chart(fig_mapa, use_container_width=True, theme=None, config=plotly_map_config)
-                                buffer = io.StringIO()
-                                fig_mapa.write_html(buffer, include_plotlyjs="cdn", config=plotly_map_config)
-                                st.download_button(
-                                    label=f"⬇️ Descargar Mapa Interactivo de {metrica_activa} ({anio_mapa})",
-                                    data=buffer.getvalue().encode("utf-8"),
-                                    file_name=f"mapa_{metrica_activa.lower().replace(' ', '_')}_{anio_mapa}.html",
-                                    mime="text/html",
-                                    key=f"descarga_mapa_{metrica_activa}_{anio_mapa}",
-                                    use_container_width=True,
-                                )
-                            with table_col:
-                                if tipo_etiqueta != "Ocultar" and not df_top.empty:
-                                    st.markdown(f"#### 🏆 Top 10 {columna_df.capitalize()}")
-                                    df_top_table = df_top.copy()
-                                    if nivel == "Municipal" and "estado" in df_top_table.columns:
-                                        df_top_table[columna_df] = df_top_table.apply(lambda r: f"{r[columna_df]}, {r['estado']}" if pd.notna(r.get("estado")) else r[columna_df], axis=1)
-                                    df_top_table = df_top_table[[columna_df, metrica_activa]].sort_values(metrica_activa, ascending=False).reset_index(drop=True)
-                                    df_top_table.insert(0, "Lugar", [f"#{i}" for i in range(1, len(df_top_table) + 1)])
-                                    col_metrica_name = f"{metrica_activa}\n({unidad})"
-                                    df_top_table.rename(columns={columna_df: columna_df.capitalize(), metrica_activa: col_metrica_name}, inplace=True)
-                                    max_top = max(float(df_top_table[col_metrica_name].max()), 1e-9)
-                                    st.dataframe(
-                                        df_top_table.style.format({col_metrica_name: "{:,.2f}"}).bar(subset=[col_metrica_name], color="#238443", vmin=0, vmax=max_top),
-                                        hide_index=True, use_container_width=True, height=min(420, 36 * (len(df_top_table) + 1)),
-                                    )
-                        except Exception as e:
-                            st.error(f"Error renderizando el mapa geoespacial: {e}")
-                        st.markdown("<br><hr>", unsafe_allow_html=True)
-
-# ----------------- ANÁLISIS PROFUNDO (CLOUD RUN) -----------------
-if "ia_reporte_cache" not in st.session_state:
-    st.session_state["ia_reporte_cache"] = None
-
-if btn_ia_completo:
-    if not metricas_seleccionadas:
-        st.error("⚠️ Define al menos una 'Métrica' en la Sección 1.")
-    else:
-        rango_txt = f"del año {anios[0]} al {anios[1]}"
-        cobertura = estado_input if estado_input != "Todos" else "Nacional"
-        metricas_agente = ", ".join(metricas_seleccionadas)
-        if cultivos_seleccionados:
-            partes_cv = [f"{c} (variedades: {', '.join(variedades_por_cultivo.get(c, []))})" if variedades_por_cultivo.get(c) else f"{c} (todas las variedades)" for c in cultivos_seleccionados]
-            prompt_agente = f"Genera un reporte de {metricas_agente.lower()} para los cultivos y variedades: {'; '.join(partes_cv)}"
-        else:
-            prompt_agente = f"Genera un reporte de {metricas_agente.lower()} para todos los cultivos"
-            if variedades_globales:
-                prompt_agente += f" con variedades {', '.join(variedades_globales)}"
-        if grupo_cultivos_sel != "Todos":
-            prompt_agente += f" (clasificación de cultivos: {grupo_cultivos_sel})"
-        prompt_agente += f" en cobertura {cobertura}."
-        if municipio_input:
-            prompt_agente += f" Filtra estrictamente por el municipio {municipio_input}."
-        if ciclos:
-            prompt_agente += f" Ciclos: {', '.join(ciclos)}."
-        if modalidades:
-            prompt_agente += f" Modalidad: {', '.join(modalidades)}."
-        prompt_agente += f" {rango_txt}. Nivel requerido para el reporte: {nivel.lower()}. Exporta a excel y devuelve el Análisis Agroclimático textual."
-
-        with st.spinner("🧠 El Agente SIACON está analizando el clima, sequía y generando el reporte..."):
-            try:
-                respuesta = requests.post(API_URL, json={"pregunta": prompt_agente}, timeout=900)
-                respuesta.raise_for_status()
-                datos = respuesta.json()
-                if datos.get("ok"):
-                    excel_descargas, errores_descarga = [], []
-                    for doc in datos.get("archivos", []):
-                        if str(doc).lower().endswith(".xlsx"):
-                            nombre_doc = str(doc).split("/")[-1]
-                            url_doc = f"{BASE_FILE_URL}{quote(str(doc).lstrip('/'), safe='/')}"
-                            try:
-                                r_doc = requests.get(url_doc, timeout=120)
-                                if r_doc.status_code == 200 and r_doc.content[:4] == b"PK\x03\x04":
-                                    excel_descargas.append({"nombre": nombre_doc, "bytes": r_doc.content})
-                                else:
-                                    errores_descarga.append(f"No se pudo validar {nombre_doc} (HTTP {r_doc.status_code}).")
-                            except Exception as e_dl:
-                                errores_descarga.append(f"Error descargando {nombre_doc}: {e_dl}")
-                    st.session_state["ia_reporte_cache"] = {"excels": excel_descargas, "errores": errores_descarga, "texto": datos.get("respuesta", "")}
-                else:
-                    st.error(f"❌ Error del agente: {datos.get('error', 'Desconocido')}")
-            except requests.exceptions.ReadTimeout:
-                st.error("❌ El servidor tardó demasiado en responder (Timeout). Intenta reducir el rango de años.")
-            except Exception as e:
-                st.error(f"❌ Error de conexión al contenedor: {e}")
-
-if st.session_state.get("ia_reporte_cache"):
-    cache_ia = st.session_state["ia_reporte_cache"]
-    res_col1, res_col2 = st.columns([1, 1.2])
-    with res_col1:
-        st.markdown("### 📥 Descargar Matrices de Excel")
-        for idx_x, item_x in enumerate(cache_ia["excels"]):
-            st.download_button(
-                label=f"⬇️ {item_x['nombre']}", data=item_x["bytes"], file_name=item_x["nombre"],
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True, key=f"dl_excel_ia_{idx_x}_{item_x['nombre']}",
-            )
-        for err_dl in cache_ia["errores"]:
-            st.warning(f"⚠️ {err_dl}")
-    with res_col2:
-        st.markdown("### 🧠 Reporte Agroclimático Ejecutivo")
-        texto_respuesta = cache_ia["texto"]
-        if "ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO" in texto_respuesta:
-            analisis_limpio = texto_respuesta.split("ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO")[-1].strip("=\n ")
-            st.markdown(f'<div class="analisis-box">{analisis_limpio}</div>', unsafe_allow_html=True)
-        else:
-            st.info(texto_respuesta)
-
-# =============================================================================
-# 6. SECCIÓN 3: PRECIOS SNIIM (CONSULTA BAJO DEMANDA + CONTROL DE UNIDAD + HOLT)
-# =============================================================================
-st.markdown("---")
-st.markdown("<h4 style='color: #d4af37 !important;'>3. Precios SNIIM: Pronóstico Amortiguado, Alertas Preventivas y Análisis Multi-Fecha</h4>", unsafe_allow_html=True)
-
-meta_sniim = cargar_metadata_sniim()
-
-if not meta_sniim:
-    st.info("ℹ️ Aún no hay datos en la tabla `sniim_precios` de Supabase ni en `sniim_estandarizado.csv`.")
-else:
-    dias_sin_act = (pd.Timestamp.today().date() - meta_sniim["ultima_fecha"]).days
-    if dias_sin_act <= 4:
-        st.caption(
-            f"🟢 Base SNIIM al día — Última fecha: **{meta_sniim['ultima_fecha']}** "
-            f"(hace {dias_sin_act} día(s)) | **{meta_sniim['total_registros']:,}** registros | **{meta_sniim['total_productos']}** cultivos."
-        )
-    else:
-        st.warning(
-            f"⚠️ Base SNIIM desactualizada — Última fecha registrada: **{meta_sniim['ultima_fecha']}** "
-            f"(hace {dias_sin_act} días). Revisa la ejecución de `actualizar_sniim.py`."
-        )
-
-    p_c1, p_c2, p_c3, p_c4, p_c5 = st.columns([1.4, 1.1, 1.0, 0.85, 0.85])
-    with p_c1:
-        prods_sniim = meta_sniim["productos"]
-        prod_sel_sniim = st.multiselect(
-            "🥕 Cultivo(s) SNIIM",
-            options=prods_sniim,
-            default=[prods_sniim[0]] if prods_sniim else [],
-            key="sniim_prod_sel",
-        )
-    with p_c2:
-        ent_sel_sniim = st.selectbox("📍 Entidad", meta_sniim["entidades"], key="sniim_ent_sel")
-    with p_c3:
-        unidades_disp = cargar_unidades_sniim(tuple(prod_sel_sniim), ent_sel_sniim, meta_sniim["fuente"])
-        opciones_unidad = ["Todas"] + unidades_disp if unidades_disp else ["Todas"]
-        idx_unidad_def = 0
-        for i_u, u_nom in enumerate(opciones_unidad):
-            if u_nom.strip().lower() in ("kilogramo", "kg", "kilo"):
-                idx_unidad_def = i_u
-                break
-        if idx_unidad_def == 0 and unidades_disp:
-            idx_unidad_def = 1
-        unidad_sel_sniim = st.selectbox("⚖️ Unidad de medida", opciones_unidad, index=idx_unidad_def, key="sniim_unidad_sel")
-    with p_c4:
-        umbral_caida_pct = st.number_input("🔻 Alerta caída (%)", min_value=5.0, max_value=60.0, value=15.0, step=1.0, key="sniim_umbral_caida")
-    with p_c5:
-        umbral_alza_pct = st.number_input("🔺 Alerta alza (%)", min_value=5.0, max_value=100.0, value=25.0, step=1.0, key="sniim_umbral_alza")
-
-    df_sn = consultar_sniim_filtrado(tuple(prod_sel_sniim), ent_sel_sniim, unidad_sel_sniim, meta_sniim["fuente"])
-
-    if df_sn.empty:
-        st.warning("Sin registros SNIIM para los filtros seleccionados.")
-    else:
-        tab_pron, tab_multi, tab_desc = st.tabs([
-            "📈 Tendencia, Pronóstico y Alertas",
-            "🔀 Análisis Multi-Fecha (Sankey / Gráficas / Cuadro)",
-            "📥 Descarga de Datos",
-        ])
-
-        with tab_pron:
-            serie_completa = (
-                df_sn.groupby("fecha", as_index=False)["precio_promedio"]
-                .mean()
-                .sort_values("fecha")
-                .reset_index(drop=True)
-            )
-            fecha_min_hist = serie_completa["fecha"].min()
-            fecha_max_hist = serie_completa["fecha"].max()
-            total_dias_disp = max(1, int((fecha_max_hist - fecha_min_hist).days) + 1)
-
-            pr_c1, pr_c2, pr_c3 = st.columns([1.2, 1, 1])
-            with pr_c1:
-                min_dias_slider = min(7, total_dias_disp)
-                if total_dias_disp > min_dias_slider:
-                    dias_hist_sel = st.slider(
-                        "📆 Días de histórico a mostrar",
-                        min_value=min_dias_slider,
-                        max_value=total_dias_disp,
-                        value=total_dias_disp,
-                        step=1,
-                        key="sniim_dias_historico",
-                    )
-                else:
-                    dias_hist_sel = total_dias_disp
-                    st.caption(f"📆 Histórico disponible: {total_dias_disp} día(s)")
-            with pr_c2:
-                dias_pronostico = st.slider(
-                    "🔮 Horizonte de pronóstico (días futuros)",
-                    3, 30, 10, 1,
-                    key="sniim_dias_pronostico",
-                )
-            with pr_c3:
-                ventana_tend = st.slider(
-                    "📐 Ventana de calibración Holt (últimas obs.)",
-                    10, 60, 21, 1,
-                    key="sniim_ventana_tend",
-                )
-
-            fecha_corte = fecha_max_hist - pd.Timedelta(days=dias_hist_sel - 1)
-            serie_diaria = serie_completa[serie_completa["fecha"] >= fecha_corte].copy().reset_index(drop=True)
-            if serie_diaria.empty:
-                serie_diaria = serie_completa.copy()
-
-            st.caption(
-                f"🗓️ Periodo graficado: **{serie_diaria['fecha'].min().strftime('%Y-%m-%d')}** "
-                f"al **{serie_diaria['fecha'].max().strftime('%Y-%m-%d')}** "
-                f"({len(serie_diaria)} observaciones)."
-            )
-
-            serie_diaria["media_movil_8"] = serie_diaria["precio_promedio"].rolling(window=8, min_periods=1).mean()
-            media_hist = float(serie_diaria["precio_promedio"].mean())
-            piso_critico = media_hist * (1.0 - umbral_caida_pct / 100.0)
-            techo_critico = media_hist * (1.0 + umbral_alza_pct / 100.0)
-
-            ventana_t = serie_diaria.tail(min(ventana_tend, len(serie_diaria))).copy()
-            y_t = ventana_t["precio_promedio"].astype(float).values
-            precio_actual = float(y_t[-1])
-
-            y_fut, banda_sup, banda_inf, pendiente = pronosticar_holt_amortiguado(y_t, dias_pronostico)
-            ultima_fecha = serie_diaria["fecha"].max()
-            fechas_fut = pd.date_range(start=ultima_fecha + pd.Timedelta(days=1), periods=dias_pronostico, freq="D")
-            precio_pron_final = float(y_fut[-1]) if len(y_fut) > 0 else precio_actual
-
-            k1, k2, k3, k4 = st.columns(4)
-            k1.metric(f"Precio actual ({unidad_sel_sniim})", f"${precio_actual:,.2f}")
-            k2.metric("Media histórica", f"${media_hist:,.2f}", f"{((precio_actual - media_hist) / media_hist * 100):+.1f}%" if media_hist else None)
-            k3.metric(f"Pronóstico Holt (+{dias_pronostico} días)", f"${precio_pron_final:,.2f}", f"{(precio_pron_final - precio_actual):+.2f}")
-            k4.metric("Tendencia amortiguada", f"{pendiente:+.2f} $/día")
-
-            # Cruce SIACON + SNIIM con alto contraste
-            if pmr_siacon_referencia and ("kilo" in unidad_sel_sniim.lower() or "kg" in unidad_sel_sniim.lower()):
-                pmr_kg = pmr_siacon_referencia["pmr_kg"]
-                brecha_abs = precio_actual - pmr_kg
-                brecha_pct = (brecha_abs / pmr_kg * 100.0) if pmr_kg > 0 else 0.0
-                st.markdown(
-                    f"""
-                    <div class="cruce-siacon-box">
-                        🔄 <strong>Cruce SIACON vs. SNIIM (Margen de comercialización):</strong>
-                        PMR productor ({pmr_siacon_referencia['anio']}): <strong>${pmr_kg:,.2f}/kg</strong> vs.
-                        Mayoreo SNIIM actual: <strong>${precio_actual:,.2f}/kg</strong>
-                        → Brecha: <strong>${brecha_abs:+,.2f}/kg ({brecha_pct:+.1f}%)</strong>.
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
-            # Semáforo de alertas con alto contraste
-            if precio_actual <= piso_critico:
-                st.markdown(
-                    f"""
-                    <div class="alerta-critica-box">
-                        🟠 <strong>ALERTA CRÍTICA (PRECIO BAJO):</strong> El precio actual
-                        (<strong>${precio_actual:,.2f}</strong>) perforó el piso crítico
-                        (<strong>${piso_critico:,.2f}</strong>, -{umbral_caida_pct:.0f}% vs media).
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-            elif precio_actual >= techo_critico:
-                st.markdown(
-                    f"""
-                    <div class="alerta-critica-box">
-                        🟠 <strong>ALERTA CRÍTICA (PRECIO ALTO):</strong> El precio actual
-                        (<strong>${precio_actual:,.2f}</strong>) superó el techo crítico
-                        (<strong>${techo_critico:,.2f}</strong>, +{umbral_alza_pct:.0f}% vs media).
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-            elif pendiente < 0 and precio_pron_final <= piso_critico:
-                st.markdown(
-                    f"""
-                    <div class="alerta-preventiva-box">
-                        🟡 <strong>ALERTA PREVENTIVA (CAÍDA PROYECTADA):</strong> El modelo Holt proyecta alcanzar
-                        <strong>${precio_pron_final:,.2f}</strong> en {dias_pronostico} días
-                        (por debajo del piso de <strong>${piso_critico:,.2f}</strong>).
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-            elif pendiente > 0 and precio_pron_final >= techo_critico:
-                st.markdown(
-                    f"""
-                    <div class="alerta-preventiva-box">
-                        🟡 <strong>ALERTA PREVENTIVA (ALZA PROYECTADA):</strong> El modelo Holt proyecta alcanzar
-                        <strong>${precio_pron_final:,.2f}</strong> en {dias_pronostico} días
-                        (por encima del techo de <strong>${techo_critico:,.2f}</strong>).
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-            else:
-                st.markdown(
-                    f"""
-                    <div class="alerta-estable-box">
-                        🟢 <strong>COMERCIALIZACIÓN ESTABLE:</strong> El pronóstico a {dias_pronostico} días
-                        (<strong>${precio_pron_final:,.2f}</strong>) se mantiene dentro del rango normal
-                        (<strong>${piso_critico:,.2f} – ${techo_critico:,.2f}</strong>).
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
-            fig_precio = go.Figure()
-            fig_precio.add_trace(go.Scatter(x=serie_diaria["fecha"], y=serie_diaria["precio_promedio"], name="Precio promedio histórico", mode="lines", line=dict(color="#38bdf8", width=2)))
-            fig_precio.add_trace(go.Scatter(x=serie_diaria["fecha"], y=serie_diaria["media_movil_8"], name="Promedio móvil (8 obs.)", mode="lines", line=dict(color="#d4af37", width=2.5)))
-            if len(fechas_fut) > 0:
-                fig_precio.add_trace(go.Scatter(x=list(fechas_fut) + list(fechas_fut[::-1]), y=list(banda_sup) + list(banda_inf[::-1]), fill="toself", fillcolor="rgba(249, 115, 22, 0.18)", line=dict(color="rgba(255,255,255,0)"), name="Rango estimado (80%)", hoverinfo="skip"))
-                fig_precio.add_trace(go.Scatter(x=[serie_diaria["fecha"].iloc[-1]] + list(fechas_fut), y=[precio_actual] + list(y_fut), name=f"Pronóstico Holt ({dias_pronostico} días)", mode="lines+markers", line=dict(color="#f97316", width=2.8, dash="dash"), marker=dict(size=6, color="#f97316")))
-
-            fig_precio.add_hline(y=media_hist, line_dash="dot", line_color="#22c55e", annotation_text=f"Media: ${media_hist:,.2f}", annotation_font_color="#22c55e")
-            fig_precio.add_hline(y=piso_critico, line_dash="dash", line_color="#ef4444", annotation_text=f"Piso crítico: ${piso_critico:,.2f}", annotation_font_color="#ef4444")
-            fig_precio.add_hline(y=techo_critico, line_dash="dash", line_color="#f59e0b", annotation_text=f"Techo crítico: ${techo_critico:,.2f}", annotation_font_color="#f59e0b")
-
-            fig_precio.update_layout(
-                template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325", font=dict(color="#ffffff"), hovermode="x unified",
-                xaxis=dict(title="Fecha", showgrid=False, tickfont=dict(color="#ffffff")),
-                yaxis=dict(title=f"Precio ($ / {unidad_sel_sniim})", showgrid=False, tickfont=dict(color="#ffffff")),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-                margin=dict(l=20, r=20, t=35, b=20), height=440,
-            )
-            st.plotly_chart(fig_precio, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_linea_precios")
-
-            df_pron_export = pd.DataFrame({
-                "fecha": fechas_fut.strftime("%Y-%m-%d"),
-                "unidad": unidad_sel_sniim,
-                "precio_pronosticado": np.round(y_fut, 2),
-                "limite_inferior": np.round(banda_inf, 2),
-                "limite_superior": np.round(banda_sup, 2),
-            })
-
-        with tab_multi:
-            fechas_disp_sn = sorted(df_sn["fecha"].dt.strftime("%Y-%m-%d").unique().tolist(), reverse=True)
-            m_c1, m_c2, m_c3 = st.columns([1.6, 1.6, 1.2])
-            with m_c1:
-                fechas_sel_sn = st.multiselect("📅 Selecciona una o varias fechas", options=fechas_disp_sn, default=fechas_disp_sn[:2] if len(fechas_disp_sn) >= 2 else fechas_disp_sn[:1], key="sniim_fechas_sankey")
-            with m_c2:
-                tipo_vista_sn = st.selectbox("👁️ Tipo de visualización", ["🔀 Diagrama Sankey", "📊 Barras Comparativas por Central", "📦 Distribución de Precios (Boxplot)", "📋 Cuadro / Tabla Detallada"], key="sniim_tipo_vista")
-            with m_c3:
-                top_n_sn_sk = st.slider("🏆 Máx. nodos por nivel", 3, 25, 10, 1, key="sniim_top_n_sk")
-
-            df_sk_sn = df_sn[df_sn["fecha"].dt.strftime("%Y-%m-%d").isin(fechas_sel_sn)].copy() if fechas_sel_sn else pd.DataFrame()
-            if df_sk_sn.empty:
-                st.info("Selecciona al menos una fecha con datos disponibles.")
-            else:
-                df_sk_sn["fecha_str"] = df_sk_sn["fecha"].dt.strftime("%Y-%m-%d")
-                with st.expander("🎯 Filtrar nodos específicos por variable (Central de abasto, Entidad, Cultivo)", expanded=False):
-                    nf_c1, nf_c2, nf_c3 = st.columns(3)
-                    with nf_c1:
-                        sel_centrales_nodos = st.multiselect("🏪 Central(es) de abasto", options=sorted(df_sk_sn["central_abasto"].dropna().unique().tolist()), default=[], key="sniim_nodos_central")
-                    with nf_c2:
-                        sel_entidades_nodos = st.multiselect("📍 Entidad(es) de origen", options=sorted(df_sk_sn["entidad"].dropna().unique().tolist()), default=[], key="sniim_nodos_entidad")
-                    with nf_c3:
-                        sel_cultivos_nodos = st.multiselect("🥕 Cultivo(s)", options=sorted(df_sk_sn["producto"].dropna().unique().tolist()), default=[], key="sniim_nodos_cultivo")
-
-                if sel_centrales_nodos:
-                    df_sk_sn = df_sk_sn[df_sk_sn["central_abasto"].isin(sel_centrales_nodos)].copy()
-                if sel_entidades_nodos:
-                    df_sk_sn = df_sk_sn[df_sk_sn["entidad"].isin(sel_entidades_nodos)].copy()
-                if sel_cultivos_nodos:
-                    df_sk_sn = df_sk_sn[df_sk_sn["producto"].isin(sel_cultivos_nodos)].copy()
-
-                if df_sk_sn.empty:
-                    st.warning("No hay registros que coincidan con los nodos seleccionados.")
-                else:
-                    prom_sel = float(df_sk_sn["precio_promedio"].mean())
-                    s1, s2, s3, s4 = st.columns(4)
-                    s1.metric("💲 Promedio general (selección)", f"${prom_sel:,.2f}")
-                    s2.metric("⬇️ Precio mínimo", f"${float(df_sk_sn['precio_promedio'].min()):,.2f}")
-                    s3.metric("⬆️ Precio máximo", f"${float(df_sk_sn['precio_promedio'].max()):,.2f}")
-                    s4.metric("🏷️ Precios distintos", f"{int(df_sk_sn['precio_promedio'].round(2).nunique())}")
-
-                    if tipo_vista_sn == "🔀 Diagrama Sankey":
-                        if unidad_sel_sniim == "Todas" and df_sk_sn["unidad"].nunique() > 1:
-                            unidades_mezcladas = ", ".join(sorted(df_sk_sn["unidad"].dropna().unique().tolist()))
-                            st.markdown(
-                                f"""
-                                <div class="alerta-preventiva-box">
-                                    ⚠️ <strong>Unidades mezcladas en la vista actual:</strong> Se están promediando precios de distintas presentaciones
-                                    (<em>{unidades_mezcladas}</em>). Selecciona una presentación específica en <strong>⚖️ Unidad de medida</strong>
-                                    para evitar mezclar precios por kilogramo con cajas o bultos.
-                                </div>
-                                """,
-                                unsafe_allow_html=True,
-                            )
-
-                        VARS_COMBINABLES = [
-                            ("central_abasto", "Central de abasto"),
-                            ("precio_entidad", "Precio por entidad"),
-                            ("precio_central", "Precio por central de abasto"),
-                        ]
-                        FLUJOS_SNIIM = {}
-                        for k_perm in (3, 2, 1):
-                            for perm in itertools.permutations(VARS_COMBINABLES, k_perm):
-                                etiqueta = f"{k_perm + 2} vars: Fecha → Precio promedio → " + " → ".join(p[1] for p in perm)
-                                FLUJOS_SNIIM[etiqueta] = ["fecha_str", "precio_prom_fecha"] + [p[0] for p in perm]
-
-                        sk_o1, sk_o2 = st.columns([2.6, 1.1])
-                        with sk_o1:
-                            orden_sniim_sk = st.selectbox("🔄 Orden del flujo Sankey", options=list(FLUJOS_SNIIM.keys()), key="sniim_orden_sankey")
-                        with sk_o2:
-                            st.write("")
-                            mostrar_nodo_prom = st.checkbox("➕ Mantener nodo de Promedio final", value=True, key="sniim_mostrar_nodo_prom")
-
-                        df_sk_plot = df_sk_sn.copy()
-                        niveles_base = list(FLUJOS_SNIIM[orden_sniim_sk])
-
-                        # 1. Aplicar filtro Top N antes de calcular etiquetas de promedio para mantener congruencia
-                        if "central_abasto" in niveles_base and not sel_centrales_nodos:
-                            top_cent_sk = (
-                                df_sk_plot.groupby("central_abasto", as_index=False)["precio_promedio"]
-                                .mean()
-                                .sort_values("precio_promedio", ascending=False)
-                                .head(top_n_sn_sk)
-                            )
-                            df_sk_plot = df_sk_plot[df_sk_plot["central_abasto"].isin(set(top_cent_sk["central_abasto"]))].copy()
-
-                        if "precio_entidad" in niveles_base and not sel_entidades_nodos:
-                            top_ent_sk = (
-                                df_sk_plot.groupby("entidad", as_index=False)["precio_promedio"]
-                                .mean()
-                                .sort_values("precio_promedio", ascending=False)
-                                .head(top_n_sn_sk)
-                            )
-                            df_sk_plot = df_sk_plot[df_sk_plot["entidad"].isin(set(top_ent_sk["entidad"]))].copy()
-
-                        # 2. Calcular promedios sobre el conjunto ya filtrado
-                        prom_plot_global = float(df_sk_plot["precio_promedio"].mean())
-                        df_sk_plot["precio_prom_fecha"] = (
-                            df_sk_plot.groupby("fecha_str")["precio_promedio"]
-                            .transform("mean")
-                            .map(lambda v: f"Prom. ${v:,.2f}")
+                        escala_top = [[0.00, "#86cfa5"], [0.50, "#269b63"], [1.00, "#f2c14e"]]
+                        max_bar = float(df_bar[metrica_activa].max()) if not df_bar.empty else 0.0
+                        fig_bar = px.bar(
+                            df_bar, x=metrica_activa, y=agrupacion, orientation="h",
+                            color=metrica_activa, color_continuous_scale=escala_top,
+                            range_color=(0, max_bar if max_bar > 0 else 1), text=metrica_activa,
                         )
-                        prom_ent = df_sk_plot.groupby(["fecha_str", "entidad"])["precio_promedio"].transform("mean")
-                        df_sk_plot["precio_entidad"] = (
-                            df_sk_plot["entidad"].astype(str) + " ($" + prom_ent.map(lambda v: f"{v:,.2f}") + ")"
+                        fig_bar.update_traces(
+                            texttemplate="%{text:,.2f}", textposition="outside",
+                            textfont=dict(color="#ffffff", size=12), cliponaxis=False,
+                            marker_line_width=0, hovertemplate="%{y}<br>%{x:,.2f}<extra></extra>",
                         )
-                        df_sk_plot["precio_central"] = df_sk_plot["precio_promedio"].map(lambda v: f"${v:,.2f}")
-                        df_sk_plot["nodo_promedio"] = f"Promedio final: ${prom_plot_global:,.2f}"
-
-                        niveles_sn = niveles_base + (["nodo_promedio"] if mostrar_nodo_prom else [])
-                        if "precio_central" in niveles_sn:
-                            top_pc = (
-                                df_sk_plot.groupby("precio_central", as_index=False)["precio_promedio"]
-                                .mean()
-                                .sort_values("precio_promedio", ascending=False)
-                                .head(top_n_sn_sk)
-                            )
-                            df_sk_plot = df_sk_plot[df_sk_plot["precio_central"].isin(set(top_pc["precio_central"]))].copy()
-
-                        pref_map_sn = {
-                            "fecha_str": "F",
-                            "precio_prom_fecha": "PM",
-                            "central_abasto": "M",
-                            "precio_entidad": "PE",
-                            "precio_central": "PC",
-                            "nodo_promedio": "PF",
-                        }
-                        nombres_nivel_sn = {
-                            "F": "Fecha",
-                            "PM": "Precio promedio",
-                            "M": "Central de abasto",
-                            "PE": "Precio por entidad",
-                            "PC": "Precio por central",
-                            "PF": "Promedio final",
-                        }
-
-                        # 3. Calcular promedio, mínimo, máximo y conteo real por cada nodo
-                        stats_nodo_sn: dict[str, dict] = {}
-                        for c_n in niveles_sn:
-                            col_nodo = f"n_{c_n}"
-                            df_sk_plot[col_nodo] = f"{pref_map_sn[c_n]}|" + df_sk_plot[c_n].astype(str)
-                            grp_n = df_sk_plot.groupby(col_nodo)["precio_promedio"].agg(["mean", "min", "max", "count"])
-                            for k_nodo, r_st in grp_n.iterrows():
-                                stats_nodo_sn[k_nodo] = {
-                                    "mean": float(r_st["mean"]),
-                                    "min": float(r_st["min"]),
-                                    "max": float(r_st["max"]),
-                                    "count": int(r_st["count"]),
-                                }
-
-                        links_sn = pd.concat(
-                            [
-                                df_sk_plot.groupby([f"n_{niveles_sn[i]}", f"n_{niveles_sn[i + 1]}"], as_index=False)["precio_promedio"]
-                                .mean()
-                                .rename(columns={f"n_{niveles_sn[i]}": "src", f"n_{niveles_sn[i + 1]}": "tgt", "precio_promedio": "val"})
-                                for i in range(len(niveles_sn) - 1)
-                            ],
-                            ignore_index=True,
+                        fig_bar.update_layout(
+                            template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                            font=dict(color="#ffffff"), hoverlabel=dict(bgcolor="#1e293b", font=dict(color="#ffffff")),
+                            xaxis=dict(title="", tickfont=dict(color="#ffffff"), showgrid=False, zeroline=False),
+                            yaxis=dict(title="", autorange="reversed", tickfont=dict(color="#ffffff", size=12), showgrid=False, zeroline=False),
+                            showlegend=False, coloraxis_showscale=False,
+                            margin=dict(l=10, r=95, t=15, b=20),
+                            height=320 if len(cols_to_plot) > 1 else 560,
                         )
-                        links_sn = links_sn[links_sn["val"] > 0]
+                        st.plotly_chart(fig_bar, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART)
 
-                        if not links_sn.empty:
-                            nodos_sn = list(dict.fromkeys(links_sn["src"].tolist() + links_sn["tgt"].tolist()))
-                            idx_sn = {n: i for i, n in enumerate(nodos_sn)}
-                            pal_sn = {
-                                "F": ["#f59e0b", "#fb923c", "#eab308", "#fbbf24"],
-                                "PM": ["#22c55e", "#10b981", "#84cc16", "#34d399"],
-                                "M": PALETAS_SANKEY["M"],
-                                "PE": PALETAS_SANKEY["E"],
-                                "PC": ["#38bdf8", "#0ea5e9", "#22d3ee", "#818cf8", "#a78bfa"],
-                                "PF": ["#4ade80"],
-                            }
-                            cnt_sn = {k: 0 for k in pal_sn}
-                            lbl_sn_hover, col_sn, cmap_sn = [], [], {}
-                            for n in nodos_sn:
-                                p_n, e_n = n.split("|", 1)
-                                hx = pal_sn[p_n][cnt_sn[p_n] % len(pal_sn[p_n])]
-                                cnt_sn[p_n] += 1
-                                st_n = stats_nodo_sn.get(n, {"mean": 0.0, "min": 0.0, "max": 0.0, "count": 0})
-                                if p_n == "M":
-                                    hover_txt = (
-                                        f"<b>{e_n}</b><br>"
-                                        f"Precio promedio: <b>${st_n['mean']:,.2f}</b><br>"
-                                        f"Rango: ${st_n['min']:,.2f} – ${st_n['max']:,.2f} ({st_n['count']} reg.)"
-                                    )
-                                else:
-                                    hover_txt = (
-                                        f"<b>{e_n}</b><br>"
-                                        f"Promedio del grupo: <b>${st_n['mean']:,.2f}</b> ({st_n['count']} reg.)"
-                                    )
-                                lbl_sn_hover.append(hover_txt)
-                                col_sn.append(hx)
-                                cmap_sn[n] = hx
+                # -----------------------------------------------------------------
+                # SANKEY ENTRELAZADO DE VARIACIÓN (2 AÑOS)
+                # -----------------------------------------------------------------
+                st.markdown("### ⚖️ Entrelazado de Variación entre 2 Años (Sankey Comparativo)")
+                if len(anios_disp_todos) >= 2:
+                    anios_sel_ord = sorted(anios_sankey_sel) if len(anios_sankey_sel) == 2 else [anios_disp_todos[0], anios_disp_todos[-1]]
+                    cmp_c1, cmp_c2, cmp_c3, cmp_c4 = st.columns(4)
+                    with cmp_c1:
+                        anio_cmp_1 = st.selectbox("📅 Año inicial", anios_disp_todos, index=anios_disp_todos.index(anios_sel_ord[0]), key="sankey_cmp_a1")
+                    with cmp_c2:
+                        anio_cmp_2 = st.selectbox("📅 Año final", anios_disp_todos, index=anios_disp_todos.index(anios_sel_ord[1]), key="sankey_cmp_a2")
+                    with cmp_c3:
+                        var_cmp_sel = st.selectbox("🔎 Variable a entrelazar", ["Estado", "Cultivo", "Variedad", "Municipio"], key="sankey_cmp_var")
+                    with cmp_c4:
+                        top_n_cmp = st.slider("🏆 Top elementos", min_value=3, max_value=20, value=10, step=1, key="sankey_cmp_top")
 
-                            prefijos_ord_sn = [pref_map_sn[c_n] for c_n in niveles_sn]
-                            n_cols_sn = len(prefijos_ord_sn)
-                            tot_src_sn = links_sn.groupby("src")["val"].sum().to_dict()
-                            tot_tgt_sn = links_sn.groupby("tgt")["val"].sum().to_dict()
-                            val_nodo_sn = {n: max(tot_src_sn.get(n, 0.0), tot_tgt_sn.get(n, 0.0)) for n in nodos_sn}
-
-                            nodos_por_col_sn = {p: [] for p in prefijos_ord_sn}
-                            for n in nodos_sn:
-                                p_n = n.split("|", 1)[0]
-                                if p_n in nodos_por_col_sn:
-                                    nodos_por_col_sn[p_n].append(n)
-                            for p_n in nodos_por_col_sn:
-                                nodos_por_col_sn[p_n].sort(key=lambda x: val_nodo_sn.get(x, 0.0), reverse=True)
-
-                            x_cols_rel = (
-                                ([0.001, 0.14] + [0.14 + (0.859 * (i / (n_cols_sn - 2))) for i in range(1, n_cols_sn - 1)])
-                                if n_cols_sn >= 3
-                                else [0.001, 0.999]
+                    if anio_cmp_1 == anio_cmp_2:
+                        st.info("Selecciona dos años distintos para visualizar el entrelazado de variación.")
+                    else:
+                        col_dim_cmp = var_cmp_sel.lower()
+                        for metrica_cmp in cols_to_plot:
+                            unidad_cmp = UNIDADES_METRICAS.get(metrica_cmp, "")
+                            df_c = df[df["anio"].isin([anio_cmp_1, anio_cmp_2])].copy()
+                            df_c = df_c[~df_c[col_dim_cmp].isin(["Nacional", "General"])]
+                            df_c["entidad_cmp"] = (
+                                df_c["municipio"].astype(str) + " (" + df_c["estado"].astype(str).str[:3] + ".)"
+                                if col_dim_cmp == "municipio"
+                                else df_c[col_dim_cmp].astype(str)
                             )
-                            x_cols_rel[-1] = 0.999
+                            df_c_agg = agregar_siacon(df_c, ["entidad_cmp", "anio"])
+                            piv_c = df_c_agg.pivot_table(index="entidad_cmp", columns="anio", values=metrica_cmp, aggfunc="first", fill_value=0.0).reset_index()
+                            for y_chk in (anio_cmp_1, anio_cmp_2):
+                                if y_chk not in piv_c.columns:
+                                    piv_c[y_chk] = 0.0
+                            piv_c["total_ref"] = piv_c[anio_cmp_1] + piv_c[anio_cmp_2]
+                            piv_c = piv_c[piv_c["total_ref"] > 0].sort_values("total_ref", ascending=False).head(top_n_cmp)
 
-                            x_dom_0, x_dom_1, y_dom_0, y_dom_1 = 0.14, 0.84, 0.03, 0.91
-                            node_x_sn, node_y_sn, node_labels_sn_plot, anotaciones_sn = [], [], [], []
-                            for col_i, pref_col in enumerate(prefijos_ord_sn):
-                                anotaciones_sn.append(
-                                    dict(
-                                        x=x_dom_0 + x_cols_rel[col_i] * (x_dom_1 - x_dom_0),
-                                        y=0.97,
-                                        xref="paper",
-                                        yref="paper",
-                                        text=f"<b>{nombres_nivel_sn.get(pref_col, '')}</b>",
-                                        showarrow=False,
-                                        xanchor="center",
-                                        font=dict(color="#d4af37", size=12),
-                                    )
-                                )
+                            if piv_c.empty:
+                                st.info(f"Sin datos comparables para {metrica_cmp} entre {anio_cmp_1} y {anio_cmp_2}.")
+                                continue
 
-                            def _acortar(txt: str, max_len: int = 24) -> str:
-                                return txt if len(txt) <= max_len else txt[: max_len - 1] + "…"
+                            nodos_cmp = [f"Año {anio_cmp_1}"]
+                            colores_nodos_cmp = ["#3b82f6"]
+                            sources_cmp, targets_cmp, values_cmp, colores_links_cmp = [], [], [], []
+                            idx_anio_2 = len(piv_c) + 1
 
-                            for n in nodos_sn:
-                                pref_n, etiq_n = n.split("|", 1)
-                                col_i = prefijos_ord_sn.index(pref_n)
-                                lista_col = nodos_por_col_sn[pref_n]
-                                pos_i, n_en_col = lista_col.index(n), len(lista_col)
-                                x_rel = x_cols_rel[col_i]
-                                y_rel = (
-                                    (0.5 if n_en_col == 1 else (0.38 + 0.24 * (pos_i / (n_en_col - 1))))
-                                    if col_i == 0
-                                    else (0.5 if n_en_col == 1 else (0.02 + 0.96 * (pos_i / (n_en_col - 1))))
-                                )
-                                node_x_sn.append(x_rel)
-                                node_y_sn.append(y_rel)
-                                y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
-
-                                if pref_n == "M":
-                                    prom_m = stats_nodo_sn.get(n, {}).get("mean", 0.0)
-                                    etiq_mostrar = f"{_acortar(etiq_n, 18)} (${prom_m:,.2f})"
+                            for i_row, (_, r_c) in enumerate(piv_c.iterrows(), start=1):
+                                v1, v2 = float(r_c[anio_cmp_1]), float(r_c[anio_cmp_2])
+                                if v1 > 0:
+                                    pct = ((v2 - v1) / v1) * 100.0
+                                    lbl_ent = f"{r_c['entidad_cmp']} ({'+' if pct >= 0 else ''}{pct:.1f}%)"
+                                    color_ent = "#22c55e" if pct >= 0 else "#ef4444"
                                 else:
-                                    etiq_mostrar = etiq_n
+                                    lbl_ent, color_ent = f"{r_c['entidad_cmp']} (Nuevo)", "#22c55e"
 
-                                if col_i == 0:
-                                    node_labels_sn_plot.append("")
-                                    anotaciones_sn.append(
-                                        dict(
-                                            x=x_dom_0 - 0.012,
-                                            y=y_paper,
-                                            xref="paper",
-                                            yref="paper",
-                                            text=f"<b>{etiq_n}</b>",
-                                            showarrow=False,
-                                            xanchor="right",
-                                            yanchor="middle",
-                                            bgcolor="rgba(11, 19, 37, 0.85)",
-                                            borderpad=3,
-                                            font=dict(color="#fde68a", size=11),
-                                        )
-                                    )
-                                elif col_i == n_cols_sn - 1:
-                                    node_labels_sn_plot.append("")
-                                    anotaciones_sn.append(
-                                        dict(
-                                            x=x_dom_1 + 0.012,
-                                            y=y_paper,
-                                            xref="paper",
-                                            yref="paper",
-                                            text=_acortar(etiq_mostrar, 28),
-                                            showarrow=False,
-                                            xanchor="left",
-                                            yanchor="middle",
-                                            bgcolor="rgba(11, 19, 37, 0.85)",
-                                            borderpad=3,
-                                            font=dict(color="#ffffff", size=11),
-                                        )
-                                    )
-                                else:
-                                    node_labels_sn_plot.append(_acortar(etiq_mostrar, 26))
+                                nodos_cmp.append(lbl_ent)
+                                colores_nodos_cmp.append(color_ent)
+                                if v1 > 0:
+                                    sources_cmp.append(0)
+                                    targets_cmp.append(i_row)
+                                    values_cmp.append(v1)
+                                    colores_links_cmp.append(hex_to_rgba(color_ent, 0.38))
+                                if v2 > 0:
+                                    sources_cmp.append(i_row)
+                                    targets_cmp.append(idx_anio_2)
+                                    values_cmp.append(v2)
+                                    colores_links_cmp.append(hex_to_rgba(color_ent, 0.55))
 
-                            alto_dinamico = max(560, min(880, max((len(v) for v in nodos_por_col_sn.values()), default=6) * 36))
-                            fig_sn_sk = go.Figure(
+                            nodos_cmp.append(f"Año {anio_cmp_2}")
+                            colores_nodos_cmp.append("#f59e0b")
+
+                            fig_cmp = go.Figure(
                                 data=[
                                     go.Sankey(
-                                        arrangement="freeform",
-                                        domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
-                                        textfont=dict(color="#ffffff", size=12, family="Arial, sans-serif"),
+                                        arrangement="snap",
                                         node=dict(
-                                            pad=20,
-                                            thickness=16,
-                                            line=dict(color="#0b1325", width=1.0),
-                                            label=node_labels_sn_plot,
-                                            x=node_x_sn,
-                                            y=node_y_sn,
-                                            color=col_sn,
-                                            customdata=lbl_sn_hover,
-                                            hovertemplate="%{customdata}<extra></extra>",
+                                            pad=16, thickness=20, line=dict(color="#0b1325", width=1.0),
+                                            label=nodos_cmp, color=colores_nodos_cmp,
+                                            hovertemplate="%{label}<br>%{value:,.2f} " + unidad_cmp + "<extra></extra>",
                                         ),
                                         link=dict(
-                                            source=[idx_sn[s] for s in links_sn["src"]],
-                                            target=[idx_sn[t] for t in links_sn["tgt"]],
-                                            value=links_sn["val"].tolist(),
-                                            color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.28) for s in links_sn["src"]],
-                                            hovertemplate="Tramo promedio: <b>$%{value:,.2f}</b><extra></extra>",
+                                            source=sources_cmp, target=targets_cmp, value=values_cmp, color=colores_links_cmp,
+                                            hovertemplate="%{source.label} → %{target.label}<br>%{value:,.2f} " + unidad_cmp + "<extra></extra>",
                                         ),
                                     )
                                 ]
                             )
-                            fig_sn_sk.update_layout(
-                                title=dict(text=f"Sankey SNIIM ({unidad_sel_sniim}) — {orden_sniim_sk}", font=dict(color="#ffffff", size=15)),
-                                font=dict(color="#ffffff", size=12),
-                                paper_bgcolor="#0b1325",
-                                plot_bgcolor="#0b1325",
-                                annotations=anotaciones_sn,
-                                uirevision=f"sniim_sk_{orden_sniim_sk}_{mostrar_nodo_prom}_{'_'.join(fechas_sel_sn)}",
-                                margin=dict(l=15, r=15, t=55, b=15),
-                                height=alto_dinamico,
+                            fig_cmp.update_layout(
+                                title=dict(text=f"Variación {anio_cmp_1} vs {anio_cmp_2} por {var_cmp_sel} — {metrica_cmp} ({unidad_cmp})", font=dict(color="#ffffff", size=16)),
+                                font=dict(color="#ffffff", size=12), paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
+                                margin=dict(l=15, r=15, t=48, b=15), height=460,
                             )
-                            st.plotly_chart(fig_sn_sk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_sankey_multifecha")
-
-                    elif tipo_vista_sn == "📊 Barras Comparativas por Central":
-                        df_bar_sn = df_sk_sn.groupby(["central_abasto", "fecha_str"], as_index=False)["precio_promedio"].mean().sort_values("precio_promedio", ascending=False)
-                        top_cent = df_bar_sn.groupby("central_abasto")["precio_promedio"].mean().nlargest(top_n_sn_sk).index
-                        df_bar_sn = df_bar_sn[df_bar_sn["central_abasto"].isin(top_cent)]
-                        fig_b_sn = px.bar(df_bar_sn, x="precio_promedio", y="central_abasto", color="fecha_str", barmode="group", orientation="h", text_auto=".2f", labels={"precio_promedio": f"Precio ($/{unidad_sel_sniim})", "central_abasto": "Central de abasto", "fecha_str": "Fecha"})
-                        fig_b_sn.add_vline(x=prom_sel, line_dash="dot", line_color="#22c55e", annotation_text=f"Promedio: ${prom_sel:,.2f}", annotation_font_color="#22c55e")
-                        fig_b_sn.update_layout(template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325", font=dict(color="#ffffff"), yaxis=dict(autorange="reversed"), margin=dict(l=20, r=40, t=35, b=20), height=520)
-                        st.plotly_chart(fig_b_sn, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_barras_cmp")
-
-                    elif tipo_vista_sn == "📦 Distribución de Precios (Boxplot)":
-                        top_ent_box = df_sk_sn.groupby("entidad")["precio_promedio"].mean().nlargest(top_n_sn_sk).index
-                        fig_box = px.box(df_sk_sn[df_sk_sn["entidad"].isin(top_ent_box)], x="entidad", y="precio_promedio", color="fecha_str", points="all", labels={"entidad": "Entidad", "precio_promedio": f"Precio ($/{unidad_sel_sniim})", "fecha_str": "Fecha"})
-                        fig_box.add_hline(y=prom_sel, line_dash="dot", line_color="#22c55e", annotation_text=f"Promedio: ${prom_sel:,.2f}", annotation_font_color="#22c55e")
-                        fig_box.update_layout(template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325", font=dict(color="#ffffff"), margin=dict(l=20, r=20, t=35, b=20), height=500)
-                        st.plotly_chart(fig_box, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_box_cmp")
-
-                    else:
-                        df_tabla_sn = df_sk_sn[["fecha_str", "producto", "calidad", "unidad", "entidad", "central_abasto", "precio_promedio"]].copy()
-                        df_tabla_sn.columns = ["Fecha", "Cultivo", "Calidad", "Unidad", "Entidad", "Central de abasto", "Precio ($)"]
-                        st.dataframe(df_tabla_sn.sort_values(["Fecha", "Precio ($)"], ascending=[False, False]).style.format({"Precio ($)": "${:,.2f}"}), use_container_width=True, hide_index=True, height=460)
-
-        with tab_desc:
-            st.markdown("Descarga los datos filtrados de precios históricos, el detalle multi-fecha o la tabla de pronóstico futuro.")
-            dl_c1, dl_c2, dl_c3 = st.columns(3)
-
-            df_hist_exp = df_sn.copy()
-            df_hist_exp["fecha"] = df_hist_exp["fecha"].dt.strftime("%Y-%m-%d")
-
-            with dl_c1:
-                st.markdown("**1. Histórico SNIIM filtrado**")
-                st.download_button("⬇️ Descargar Histórico (CSV)", data=df_hist_exp.to_csv(index=False).encode("utf-8-sig"), file_name="sniim_historico_filtrado.csv", mime="text/csv", use_container_width=True, key="dl_sniim_hist_csv")
-                xlsx_hist = df_a_excel_bytes(df_hist_exp, "Historico_SNIIM")
-                if xlsx_hist:
-                    st.download_button("⬇️ Descargar Histórico (Excel)", data=xlsx_hist, file_name="sniim_historico_filtrado.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_sniim_hist_xlsx")
-
-            with dl_c2:
-                st.markdown("**2. Pronóstico de precios futuros**")
-                if not df_pron_export.empty:
-                    st.download_button("⬇️ Descargar Pronóstico (CSV)", data=df_pron_export.to_csv(index=False).encode("utf-8-sig"), file_name="sniim_pronostico_precios.csv", mime="text/csv", use_container_width=True, key="dl_sniim_pron_csv")
-                    xlsx_pron = df_a_excel_bytes(df_pron_export, "Pronostico_SNIIM")
-                    if xlsx_pron:
-                        st.download_button("⬇️ Descargar Pronóstico (Excel)", data=xlsx_pron, file_name="sniim_pronostico_precios.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_sniim_pron_xlsx")
+                            st.plotly_chart(fig_cmp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key=f"sankey_cmp_{metrica_cmp}")
                 else:
-                    st.info("Sin suficientes observaciones para exportar pronóstico.")
+                    st.info("Amplía el rango de años en la Sección 1 para comparar al menos 2 años.")
 
-            with dl_c3:
-                st.markdown("**3. Selección Multi-Fecha**")
-                if not df_sk_sn.empty:
-                    df_mf_exp = df_sk_sn[["fecha_str", "producto", "calidad", "unidad", "entidad", "central_abasto", "precio_promedio"]].copy()
-                    st.download_button("⬇️ Descargar Multi-Fecha (CSV)", data=df_mf_exp.to_csv(index=False).encode("utf-8-sig"), file_name="sniim_multifecha.csv", mime="text/csv", use_container_width=True, key="dl_sniim_mf_csv")
-                    xlsx_mf = df_a_excel_bytes(df_mf_exp, "MultiFecha_SNIIM")
-                    if xlsx_mf:
-                        st.download_button("⬇️ Descargar Multi-Fecha (Excel)", data=xlsx_mf, file_name="sniim_multifecha.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_sniim_mf_xlsx")
+                # -----------------------------------------------------------------
+                # FLUJO DE DISTRIBUCIÓN (SANKEY INTERACTIVO)
+                # -----------------------------------------------------------------
+                st.markdown("### 🔀 Flujo de Distribución (Sankey)")
+
+                if "sankey_focus_var" not in st.session_state:
+                    st.session_state["sankey_focus_var"] = None
+                if "sankey_focus_est" not in st.session_state:
+                    st.session_state["sankey_focus_est"] = None
+
+                sk_c1, sk_c2, sk_c3, sk_c4 = st.columns(4)
+                with sk_c1:
+                    anios_disponibles_sk = sorted(df["anio"].dropna().unique().tolist(), reverse=True)
+                    opciones_anio_sk = [f"Último año ({int(ultimo_anio)})", "Todos los años del rango"] + [str(int(a)) for a in anios_disponibles_sk]
+                    anio_sankey_sel_flujo = st.selectbox("📅 Año para el Sankey", opciones_anio_sk, key="sankey_anio_sel_flujo")
+
+                if anio_sankey_sel_flujo == "Todos los años del rango":
+                    df_sk_base, sufijo_anio_sk = df.copy(), f"{anios[0]}-{anios[1]}"
+                elif anio_sankey_sel_flujo.startswith("Último año"):
+                    df_sk_base, sufijo_anio_sk = df[df["anio"] == ultimo_anio].copy(), str(int(ultimo_anio))
                 else:
-                    st.info("Selecciona al menos una fecha en la pestaña Multi-Fecha.")
+                    anio_elegido_sk = int(anio_sankey_sel_flujo)
+                    df_sk_base, sufijo_anio_sk = df[df["anio"] == anio_elegido_sk].copy(), str(anio_elegido_sk)
 
-# =============================================================================
-# 7. SECCIÓN 4: BALANZA COMERCIAL AGROALIMENTARIA (DATAMÉXICO / PARQUET)
-# =============================================================================
-st.markdown("---")
-st.markdown("<h4 style='color: #d4af37 !important;'>4. Balanza Comercial Agroalimentaria (Exportaciones vs. Importaciones)</h4>", unsafe_allow_html=True)
+                with sk_c2:
+                    orden_sankey_flujo = st.selectbox("🔄 Orden del flujo", list(FLUJOS_SANKEY_CONFIG.keys()), key="sankey_orden_flujo_completo")
 
-df_balanza = cargar_balanza_agro()
+                dims_flujo_activo = FLUJOS_SANKEY_CONFIG[orden_sankey_flujo]
+                dim_slider_1, dim_slider_2 = dims_flujo_activo[-2], dims_flujo_activo[-1]
 
-if df_balanza.empty:
-    st.info("ℹ️ Configura `BALANZA_PARQUET_URL` en `db.py` (o en Secrets) con la URL pública de Supabase Storage para visualizar la balanza comercial.")
-else:
-    anio_min_b, anio_max_b = int(df_balanza["anio"].min()), int(df_balanza["anio"].max())
+                with sk_c3:
+                    top_n_s1 = _render_slider_dim(df_sk_base, dim_slider_1, "sankey_flujo_s1")
+                with sk_c4:
+                    top_n_s2 = _render_slider_dim(df_sk_base, dim_slider_2, "sankey_flujo_s2")
 
-    df_balanza["subsector"] = df_balanza["capitulo"].apply(clasificar_subsector_agro)
-    subsectores_disp = ["Agrícola", "Agroindustrial", "Pecuario y Apícola", "Pesquero"]
+                vars_disp_sk = sorted([v for v in df_sk_base["variedad"].dropna().unique().tolist() if str(v).strip() != ""])
+                ests_disp_sk = sorted([e for e in df_sk_base["estado"].dropna().unique().tolist() if e not in ("Nacional", "General")])
 
-    sub_sel = st.multiselect(
-        "🧩 Subsector(es) agroalimentario(s) [elige 1, 2, 3 o los 4]",
-        options=subsectores_disp,
-        default=subsectores_disp,
-        key="balanza_subsectores",
-    )
+                if st.session_state["sankey_focus_var"] not in vars_disp_sk:
+                    st.session_state["sankey_focus_var"] = None
+                if st.session_state["sankey_focus_est"] not in ests_disp_sk:
+                    st.session_state["sankey_focus_est"] = None
 
-    df_b_sub = df_balanza[df_balanza["subsector"].isin(sub_sel)] if sub_sel else df_balanza
+                fk_c1, fk_c2, fk_c3 = st.columns([2, 2, 1])
+                with fk_c1:
+                    idx_var = (vars_disp_sk.index(st.session_state["sankey_focus_var"]) + 1) if st.session_state["sankey_focus_var"] in vars_disp_sk else 0
+                    sel_var_foco = st.selectbox("🔍 Enfocar Variedad", ["Todas"] + vars_disp_sk, index=idx_var, key="sankey_sel_var_foco")
+                    st.session_state["sankey_focus_var"] = None if sel_var_foco == "Todas" else sel_var_foco
+                with fk_c2:
+                    idx_est = (ests_disp_sk.index(st.session_state["sankey_focus_est"]) + 1) if st.session_state["sankey_focus_est"] in ests_disp_sk else 0
+                    sel_est_foco = st.selectbox("🔍 Enfocar Estado", ["Todos"] + ests_disp_sk, index=idx_est, key="sankey_sel_est_foco")
+                    st.session_state["sankey_focus_est"] = None if sel_est_foco == "Todos" else sel_est_foco
+                with fk_c3:
+                    st.write("")
+                    if st.button("🔄 Restablecer vista", key="btn_reset_sankey", use_container_width=True):
+                        st.session_state["sankey_focus_var"] = None
+                        st.session_state["sankey_focus_est"] = None
+                        st.rerun()
 
-    with st.expander("🔎 Ver qué capítulos y fracciones componen los subsectores seleccionados", expanded=False):
-        comp_df = (
-            df_b_sub.groupby(["subsector", "capitulo_nom"], as_index=False)["fraccion_hs"]
-            .nunique()
-            .rename(columns={"subsector": "Subsector", "capitulo_nom": "Capítulo LIGIE", "fraccion_hs": "Fracciones únicas"})
-            .sort_values(["Subsector", "Capítulo LIGIE"])
-        )
-        st.dataframe(comp_df, use_container_width=True, hide_index=True)
+                for metrica_activa in cols_to_plot:
+                    unidad = UNIDADES_METRICAS.get(metrica_activa, "")
+                    df_m = df_sk_base[df_sk_base[metrica_activa] > 0].copy()
+                    if "estado" in dims_flujo_activo:
+                        df_m = df_m[~df_m["estado"].isin(["Nacional", "General"])]
+                    if "municipio" in dims_flujo_activo:
+                        df_m = df_m[~df_m["municipio"].isin(["General", "Nacional"])]
+                    if st.session_state["sankey_focus_var"]:
+                        df_m = df_m[df_m["variedad"] == st.session_state["sankey_focus_var"]].copy()
+                    if st.session_state["sankey_focus_est"]:
+                        df_m = df_m[df_m["estado"] == st.session_state["sankey_focus_est"]].copy()
 
-    b_c1, b_c2, b_c3, b_c4 = st.columns([0.9, 1.2, 1.7, 1.1])
-    with b_c1:
-        anios_b = st.slider("📅 Rango de años", anio_min_b, anio_max_b, (anio_min_b, anio_max_b), key="balanza_anios")
-    with b_c2:
-        caps_disp = sorted(df_b_sub["capitulo_nom"].dropna().unique().tolist())
-        caps_sel = st.multiselect("📦 Capítulo(s) HS2", options=caps_disp, default=[], placeholder="Todos los capítulos...", key="balanza_caps")
-    with b_c3:
-        df_b_tmp = df_b_sub[df_b_sub["capitulo_nom"].isin(caps_sel)] if caps_sel else df_b_sub
-        fracciones_disp = sorted(df_b_tmp["fraccion_nico"].dropna().unique().tolist())
-        fracciones_sel = st.multiselect(
-            "🔖 Fracción arancelaria + NICO",
-            options=fracciones_disp,
-            default=[],
-            placeholder="Escribe fracción, NICO o producto...",
-            key="balanza_fracciones_nico",
-        )
-    with b_c4:
-        paises_disp = sorted(df_b_sub["pais_socio"].dropna().unique().tolist())
-        paises_sel = st.multiselect("🏳️ País(es) socio", options=paises_disp, default=[], placeholder="Todos los países...", key="balanza_paises")
+                    if df_m.empty:
+                        st.info(f"Sin datos positivos para construir el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
+                        continue
 
-    df_bf = df_b_sub[df_b_sub["anio"].between(anios_b[0], anios_b[1])].copy()
+                    for dim_lim, val_lim in ((dim_slider_1, top_n_s1), (dim_slider_2, top_n_s2)):
+                        if dim_lim == "estado" and st.session_state["sankey_focus_est"]:
+                            continue
+                        if dim_lim == "variedad" and st.session_state["sankey_focus_var"]:
+                            continue
+                        df_m = _filtrar_top_dim(df_m, dim_lim, val_lim, metrica_activa)
 
-    if caps_sel:
-        df_bf = df_bf[df_bf["capitulo_nom"].isin(caps_sel)]
-    if fracciones_sel:
-        df_bf = df_bf[df_bf["fraccion_nico"].isin(fracciones_sel)]
-    if paises_sel:
-        df_bf = df_bf[df_bf["pais_socio"].isin(paises_sel)]
+                    if df_m.empty:
+                        st.info(f"Sin datos suficientes tras aplicar el límite de {META_DIM_SANKEY[dim_slider_2]['plural']}.")
+                        continue
 
-    if df_bf.empty:
-        st.warning("Sin registros comerciales para esta combinación de filtros.")
-    else:
-        # Normalizar detección de Exportación / Importación
-        es_exp = df_bf["flujo"].str.lower().str.contains("export")
-        es_imp = df_bf["flujo"].str.lower().str.contains("import")
+                    n_final_s2 = _contar_unicos_dim(df_m, dim_slider_2)
+                    etiqueta_alcance = f"Top {n_final_s2} {META_DIM_SANKEY[dim_slider_2]['plural']}"
 
-        total_exp = float(df_bf.loc[es_exp, "valor_usd"].sum())
-        total_imp = float(df_bf.loc[es_imp, "valor_usd"].sum())
-        saldo_neto = total_exp - total_imp
-        cobertura = (total_exp / total_imp * 100.0) if total_imp > 0 else 0.0
+                    df_m["n_cult"] = "C|" + df_m["cultivo"].astype(str)
+                    df_m["n_var"] = "V|" + df_m["variedad"].astype(str)
+                    df_m["n_est"] = "E|" + df_m["estado"].astype(str)
+                    df_m["n_mun"] = "M|" + df_m["municipio"].astype(str) + " (" + df_m["estado"].astype(str).str[:3] + ".)"
 
-        bk1, bk2, bk3, bk4 = st.columns(4)
-        bk1.metric("📤 Exportaciones (USD)", f"${total_exp / 1e6:,.1f} M")
-        bk2.metric("📥 Importaciones (USD)", f"${total_imp / 1e6:,.1f} M")
-        bk3.metric(
-            "⚖️ Saldo Comercial (USD)",
-            f"${saldo_neto / 1e6:+,.1f} M",
-            "Superávit" if saldo_neto >= 0 else "Déficit",
-        )
-        bk4.metric("📊 Tasa de Cobertura", f"{cobertura:,.1f}%")
+                    niveles = [META_DIM_SANKEY[d]["col_node"] for d in dims_flujo_activo]
+                    links_list = []
+                    for idx_niv in range(len(niveles) - 1):
+                        col_src, col_tgt = niveles[idx_niv], niveles[idx_niv + 1]
+                        l_df = (
+                            agregar_siacon(df_m, [col_src, col_tgt])[[col_src, col_tgt, metrica_activa]]
+                            .rename(columns={col_src: "src", col_tgt: "tgt", metrica_activa: "val"})
+                        )
+                        links_list.append(l_df)
 
-        tab_bal_ev, tab_bal_mensual, tab_bal_analisis, tab_bal_sk, tab_bal_top = st.tabs([
-                "📊 Evolución de la Balanza",
-                "📅 Mensual y Acumulado",
-                "📋 Análisis y Comportamiento Ejecutivo",
-                "🔀 Flujo Comercial (Sankey)",
-                "🌍 Top Socios, Productos y Descarga",
-            ])
+                    links_df = pd.concat(links_list, ignore_index=True)
+                    links_df = links_df[links_df["val"] > 0]
+                    if links_df.empty:
+                        st.info(f"Sin enlaces suficientes para el Sankey de {metrica_activa} ({sufijo_anio_sk}).")
+                        continue
 
-        with tab_bal_ev:
-            df_anual = (
-                df_bf.assign(
-                    exp_usd=np.where(es_exp, df_bf["valor_usd"], 0.0),
-                    imp_usd=np.where(es_imp, df_bf["valor_usd"], 0.0),
-                )
-                .groupby("anio", as_index=False)[["exp_usd", "imp_usd"]]
-                .sum()
-                .sort_values("anio")
-            )
-            df_anual["saldo_usd"] = df_anual["exp_usd"] - df_anual["imp_usd"]
+                    nodos_unicos = list(dict.fromkeys(links_df["src"].tolist() + links_df["tgt"].tolist()))
+                    idx_map = {n: i for i, n in enumerate(nodos_unicos)}
+                    contadores_nivel = {"C": 0, "V": 0, "E": 0, "M": 0}
+                    node_labels, node_colors, node_color_map = [], [], {}
 
-            fig_bal = go.Figure()
-            fig_bal.add_trace(
-                go.Bar(
-                    x=df_anual["anio"],
-                    y=df_anual["exp_usd"] / 1e6,
-                    name="Exportaciones (M USD)",
-                    marker_color="#22c55e",
-                    hovertemplate="Año %{x}<br>Exportaciones: $%{y:,.2f} M USD<extra></extra>",
-                )
-            )
-            fig_bal.add_trace(
-                go.Bar(
-                    x=df_anual["anio"],
-                    y=-(df_anual["imp_usd"] / 1e6),
-                    name="Importaciones (M USD)",
-                    marker_color="#ef4444",
-                    hovertemplate="Año %{x}<br>Importaciones: $%{customdata:,.2f} M USD<extra></extra>",
-                    customdata=df_anual["imp_usd"] / 1e6,
-                )
-            )
-            fig_bal.add_trace(
-                go.Scatter(
-                    x=df_anual["anio"],
-                    y=df_anual["saldo_usd"] / 1e6,
-                    name="Saldo Comercial (M USD)",
-                    mode="lines+markers",
-                    line=dict(color="#d4af37", width=3),
-                    marker=dict(size=8, color="#facc15", line=dict(width=1.5, color="#0b1325")),
-                    hovertemplate="Año %{x}<br>Saldo: $%{y:+,.2f} M USD<extra></extra>",
-                )
-            )
-            fig_bal.add_hline(y=0, line_color="#64748b", line_width=1)
-            fig_bal.update_layout(
-                template="plotly_dark",
-                barmode="relative",
-                plot_bgcolor="#0b1325",
-                paper_bgcolor="#0b1325",
-                font=dict(color="#ffffff"),
-                hovermode="x unified",
-                xaxis=dict(title="Año", dtick=1, showgrid=False, tickfont=dict(color="#ffffff")),
-                yaxis=dict(title="Millones de USD", showgrid=False, tickfont=dict(color="#ffffff")),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-                margin=dict(l=20, r=20, t=35, b=20),
-                height=460,
-            )
-            st.plotly_chart(fig_bal, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="balanza_evolucion")
-        with tab_bal_mensual:
-            df_mensual = cargar_balanza_mensual()
-            if df_mensual.empty:
-                st.info("ℹ️ Ejecuta `actualizar_balanza_mensual.py` para generar y subir `comercio_agro_mensual.parquet` a Supabase Storage.")
-            else:
-                df_mensual["subsector"] = df_mensual["capitulo"].apply(clasificar_subsector_agro)
-                df_mf = df_mensual.copy()
-                if sub_sel:
-                    df_mf = df_mf[df_mf["subsector"].isin(sub_sel)]
-                if caps_sel:
-                    df_mf = df_mf[df_mf["capitulo_nom"].isin(caps_sel)]
-                if fracciones_sel:
-                    pares_sel = []
-                    for item in fracciones_sel:
-                        cod_txt = item.split(" | ", 1)[0].strip()
-                        partes_cod = cod_txt.split("-", 1)
-                        hs_dig = "".join(c for c in partes_cod[0] if c.isdigit())
-                        nico_dig = "".join(c for c in partes_cod[1] if c.isdigit()).zfill(2) if len(partes_cod) > 1 else "00"
-                        if hs_dig:
-                            pares_sel.append((hs_dig, nico_dig))
+                    for n in nodos_unicos:
+                        prefijo, etiqueta = n.split("|", 1)
+                        paleta = PALETAS_SANKEY.get(prefijo, ["#64748b"])
+                        c_hex = paleta[contadores_nivel.get(prefijo, 0) % len(paleta)]
+                        contadores_nivel[prefijo] = contadores_nivel.get(prefijo, 0) + 1
+                        node_labels.append(etiqueta)
+                        node_colors.append(c_hex)
+                        node_color_map[n] = c_hex
 
-                    if pares_sel:
-                        mask_frac = pd.Series(False, index=df_mf.index)
-                        tiene_nicos_reales = "nico" in df_mf.columns and (df_mf["nico"] != "00").any()
-                        for hs_dig, nico_dig in pares_sel:
-                            cond_hs = df_mf["fraccion_hs"].str.startswith(hs_dig, na=False)
-                            if nico_dig != "00" and tiene_nicos_reales:
-                                cond_hs = cond_hs & (df_mf["nico"] == nico_dig)
-                            mask_frac = mask_frac | cond_hs
-                        df_mf = df_mf[mask_frac]
-                if paises_sel:
-                    df_mf = df_mf[df_mf["pais_socio"].isin(paises_sel)]
+                    link_colors = [hex_to_rgba(node_color_map.get(s, "#94a3b8"), 0.42) for s in links_df["src"]]
 
-                if df_mf.empty:
-                    st.warning("Sin registros mensuales para los filtros seleccionados.")
-                else:
-                    MESES_NOM = {
-                        1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-                        5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-                        9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
-                    }
-                    anios_m_disp = sorted(df_mf["anio"].dropna().unique().astype(int).tolist())
-                    default_anios_m = anios_m_disp[-3:] if len(anios_m_disp) >= 3 else anios_m_disp
+                    foco_desc = []
+                    if st.session_state["sankey_focus_var"]:
+                        foco_desc.append(f"Variedad: {st.session_state['sankey_focus_var']}")
+                    if st.session_state["sankey_focus_est"]:
+                        foco_desc.append(f"Estado: {st.session_state['sankey_focus_est']}")
+                    foco_txt = f" | {' · '.join(foco_desc)}" if foco_desc else ""
 
-                    es_exp_m = df_mf["flujo"].str.lower().str.contains("export")
-                    es_imp_m = df_mf["flujo"].str.lower().str.contains("import")
-                    df_m_base = df_mf.assign(
-                        exp_m=np.where(es_exp_m, df_mf["valor_usd"] / 1e6, 0.0),
-                        imp_m=np.where(es_imp_m, df_mf["valor_usd"] / 1e6, 0.0),
-                    )
+                    col_a_prefijo = {"cultivo": "C", "variedad": "V", "estado": "E", "municipio": "M"}
+                    prefijos_orden = [col_a_prefijo[d] for d in dims_flujo_activo]
+                    n_cols_sk = len(prefijos_orden)
 
-                    modo_vista_m = st.radio(
-                        "📊 Modo de análisis temporal",
-                        ["📆 Por Mes (comparativa entre meses y años)", "📈 Acumulado al Mes (Enero – Mes corte)"],
-                        horizontal=True,
-                        key="bal_modo_mensual",
-                    )
+                    tot_src = links_df.groupby("src")["val"].sum().to_dict()
+                    tot_tgt = links_df.groupby("tgt")["val"].sum().to_dict()
+                    val_nodo = {n: max(tot_src.get(n, 0.0), tot_tgt.get(n, 0.0)) for n in nodos_unicos}
 
-                    if modo_vista_m.startswith("📆"):
-                        mc1, mc2 = st.columns([1.2, 1.4])
-                        with mc1:
-                            anios_m_sel = st.multiselect("📅 Años a comparar", options=anios_m_disp, default=default_anios_m, key="bal_m_anios")
-                        with mc2:
-                            meses_m_sel = st.multiselect(
-                                "🗓️ Meses a incluir (vacío = todos)",
-                                options=list(MESES_NOM.keys()),
-                                default=[],
-                                format_func=lambda m: MESES_NOM[m],
-                                key="bal_m_meses",
-                            )
-
-                        df_pm = df_m_base[df_m_base["anio"].isin(anios_m_sel)].copy()
-                        if meses_m_sel:
-                            df_pm = df_pm[df_pm["mes"].isin(meses_m_sel)]
-
-                        if df_pm.empty:
-                            st.info("Sin datos mensuales para la selección actual.")
-                        else:
-                            df_pm_agg = df_pm.groupby(["anio", "mes"], as_index=False)[["exp_m", "imp_m"]].sum().sort_values(["anio", "mes"])
-                            df_pm_agg["saldo_m"] = df_pm_agg["exp_m"] - df_pm_agg["imp_m"]
-                            df_pm_agg["mes_nom"] = df_pm_agg["mes"].map(MESES_NOM)
-                            df_pm_agg["anio_str"] = df_pm_agg["anio"].astype(str)
-
-                            df_pm_agg = df_pm_agg.sort_values(["mes", "anio"])
-                            df_pm_agg["var_exp_pct"] = df_pm_agg.groupby("mes")["exp_m"].pct_change() * 100.0
-                            df_pm_agg["var_imp_pct"] = df_pm_agg.groupby("mes")["imp_m"].pct_change() * 100.0
-
-                            flujo_graf_m = st.selectbox("🔎 Variable a graficar", ["Exportaciones (MDD)", "Importaciones (MDD)", "Saldo (MDD)"], key="bal_m_var_graf")
-                            col_y_m = {"Exportaciones (MDD)": "exp_m", "Importaciones (MDD)": "imp_m", "Saldo (MDD)": "saldo_m"}[flujo_graf_m]
-                            orden_meses_graf = [MESES_NOM[m] for m in sorted(df_pm_agg["mes"].unique())]
-
-                            fig_pm = px.line(
-                                df_pm_agg.sort_values(["anio", "mes"]),
-                                x="mes_nom", y=col_y_m, color="anio_str", markers=True,
-                                category_orders={"mes_nom": orden_meses_graf},
-                                labels={"mes_nom": "Mes", col_y_m: flujo_graf_m, "anio_str": "Año"},
-                            )
-                            fig_pm.update_layout(
-                                template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                                font=dict(color="#ffffff"), hovermode="x unified",
-                                margin=dict(l=20, r=20, t=35, b=20), height=420,
-                            )
-                            st.plotly_chart(fig_pm, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_mensual_chart")
-
-                            st.dataframe(
-                                df_pm_agg.sort_values(["mes", "anio"])[["mes_nom", "anio", "exp_m", "var_exp_pct", "imp_m", "var_imp_pct", "saldo_m"]]
-                                .rename(columns={
-                                    "mes_nom": "Mes", "anio": "Año", "exp_m": "Exportaciones (MDD)",
-                                    "var_exp_pct": "Var. Exp (%)", "imp_m": "Importaciones (MDD)",
-                                    "var_imp_pct": "Var. Imp (%)", "saldo_m": "Saldo (MDD)",
-                                })
-                                .style.format({
-                                    "Exportaciones (MDD)": "${:,.1f}", "Importaciones (MDD)": "${:,.1f}",
-                                    "Saldo (MDD)": "${:+,.1f}", "Var. Exp (%)": "{:+.1f}%", "Var. Imp (%)": "{:+.1f}%",
-                                }, na_rep="Base"),
-                                use_container_width=True, hide_index=True,
-                            )
-                    else:
-                        ac1, ac2 = st.columns([1.1, 1.5])
-                        with ac1:
-                            mes_corte_ac = st.selectbox(
-                                "📆 Acumulado desde Enero hasta:",
-                                options=list(MESES_NOM.keys()),
-                                index=8,
-                                format_func=lambda m: f"Enero – {MESES_NOM[m]}",
-                                key="bal_ac_mes_corte",
-                            )
-                        with ac2:
-                            anios_ac_sel = st.multiselect("📅 Años a comparar", options=anios_m_disp, default=default_anios_m, key="bal_ac_anios")
-
-                        df_ac = df_m_base[(df_m_base["anio"].isin(anios_ac_sel)) & (df_m_base["mes"] <= mes_corte_ac)].copy()
-                        if df_ac.empty:
-                            st.info("Sin datos acumulados para los años y mes de corte seleccionados.")
-                        else:
-                            df_ac_agg = df_ac.groupby("anio", as_index=False)[["exp_m", "imp_m"]].sum().sort_values("anio")
-                            df_ac_agg["saldo_m"] = df_ac_agg["exp_m"] - df_ac_agg["imp_m"]
-                            df_ac_agg["comercio_m"] = df_ac_agg["exp_m"] + df_ac_agg["imp_m"]
-                            df_ac_agg["var_exp_pct"] = df_ac_agg["exp_m"].pct_change() * 100.0
-                            df_ac_agg["var_imp_pct"] = df_ac_agg["imp_m"].pct_change() * 100.0
-                            df_ac_agg["var_saldo_m"] = df_ac_agg["saldo_m"].diff()
-                            df_ac_agg["Periodo"] = df_ac_agg["anio"].astype(str).map(lambda a: f"Ene–{MESES_NOM[mes_corte_ac][:3]} {a}")
-
-                            fig_ac = go.Figure()
-                            fig_ac.add_trace(go.Bar(x=df_ac_agg["Periodo"], y=df_ac_agg["exp_m"], name="Exportaciones", marker_color="#22c55e", text=df_ac_agg["exp_m"].map(lambda v: f"${v:,.0f}"), textposition="outside"))
-                            fig_ac.add_trace(go.Bar(x=df_ac_agg["Periodo"], y=df_ac_agg["imp_m"], name="Importaciones", marker_color="#ef4444", text=df_ac_agg["imp_m"].map(lambda v: f"${v:,.0f}"), textposition="outside"))
-                            fig_ac.add_trace(go.Bar(x=df_ac_agg["Periodo"], y=df_ac_agg["saldo_m"], name="Saldo", marker_color="#d4af37", text=df_ac_agg["saldo_m"].map(lambda v: f"${v:+,.0f}"), textposition="outside"))
-                            fig_ac.update_layout(
-                                template="plotly_dark", barmode="group", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                                font=dict(color="#ffffff"), yaxis=dict(title="Millones de USD", showgrid=False),
-                                xaxis=dict(title="", showgrid=False), legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
-                                margin=dict(l=20, r=20, t=40, b=20), height=420,
-                            )
-                            st.plotly_chart(fig_ac, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_acumulado_chart")
-
-                            st.dataframe(
-                                df_ac_agg[["Periodo", "exp_m", "var_exp_pct", "imp_m", "var_imp_pct", "saldo_m", "var_saldo_m", "comercio_m"]]
-                                .rename(columns={
-                                    "exp_m": "Exportaciones (MDD)", "var_exp_pct": "Var. Exp (%)",
-                                    "imp_m": "Importaciones (MDD)", "var_imp_pct": "Var. Imp (%)",
-                                    "saldo_m": "Saldo (MDD)", "var_saldo_m": "Dif. Saldo (MDD)",
-                                    "comercio_m": "Comercio Total (MDD)",
-                                })
-                                .style.format({
-                                    "Exportaciones (MDD)": "${:,.1f}", "Importaciones (MDD)": "${:,.1f}",
-                                    "Saldo (MDD)": "${:+,.1f}", "Dif. Saldo (MDD)": "${:+,.1f}",
-                                    "Comercio Total (MDD)": "${:,.1f}", "Var. Exp (%)": "{:+.1f}%", "Var. Imp (%)": "{:+.1f}%",
-                                }, na_rep="Base"),
-                                use_container_width=True, hide_index=True,
-                            )
-
-        with tab_bal_analisis:
-            anio_act = int(df_bf["anio"].max())
-            anio_ant = anio_act - 1
-            df_act = df_bf[df_bf["anio"] == anio_act].copy()
-            df_ant = df_bf[df_bf["anio"] == anio_ant].copy()
-
-            df_act["subsector"] = df_act["capitulo"].apply(clasificar_subsector_agro)
-            exp_act = float(df_act.loc[df_act["flujo"].str.lower().str.contains("export"), "valor_usd"].sum()) / 1e6
-            imp_act = float(df_act.loc[df_act["flujo"].str.lower().str.contains("import"), "valor_usd"].sum()) / 1e6
-            saldo_act = exp_act - imp_act
-
-            texto_comp = ""
-            if not df_ant.empty:
-                exp_ant = float(df_ant.loc[df_ant["flujo"].str.lower().str.contains("export"), "valor_usd"].sum()) / 1e6
-                imp_ant = float(df_ant.loc[df_ant["flujo"].str.lower().str.contains("import"), "valor_usd"].sum()) / 1e6
-                saldo_ant = exp_ant - imp_ant
-                dif_saldo = saldo_act - saldo_ant
-                pct_exp = ((exp_act - exp_ant) / exp_ant * 100) if exp_ant else 0.0
-                pct_imp = ((imp_act - imp_ant) / imp_ant * 100) if imp_ant else 0.0
-                texto_comp = (
-                    f" Respecto a <strong>{anio_ant}</strong>, el saldo varió en <strong>${dif_saldo:+,.1f} MDD</strong>, "
-                    f"con exportaciones cambiando <strong>{pct_exp:+.1f}%</strong> e importaciones <strong>{pct_imp:+.1f}%</strong>."
-                )
-
-            tipo_saldo = "superávit" if saldo_act >= 0 else "déficit"
-            st.markdown(
-                f"""
-                <div class="analisis-box">
-                    <strong>Análisis Ejecutivo de la Balanza Comercial Agroalimentaria ({anio_act})</strong><br><br>
-                    En <strong>{anio_act}</strong>, la Balanza Comercial Agroalimentaria registró un
-                    <strong>{tipo_saldo} de ${abs(saldo_act):,.1f} MDD</strong>, derivado de
-                    <strong>${exp_act:,.1f} MDD</strong> en exportaciones y
-                    <strong>${imp_act:,.1f} MDD</strong> en importaciones (comercio total de
-                    <strong>${exp_act + imp_act:,.1f} MDD</strong>).{texto_comp}
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            st.markdown(f"#### 🧩 Comportamiento por Subsector ({anio_act}, MDD)")
-            df_sub = (
-                df_act.assign(
-                    Exportaciones=np.where(df_act["flujo"].str.lower().str.contains("export"), df_act["valor_usd"] / 1e6, 0.0),
-                    Importaciones=np.where(df_act["flujo"].str.lower().str.contains("import"), df_act["valor_usd"] / 1e6, 0.0),
-                )
-                .groupby("subsector", as_index=False)[["Exportaciones", "Importaciones"]]
-                .sum()
-            )
-            df_sub["Saldo"] = df_sub["Exportaciones"] - df_sub["Importaciones"]
-            df_sub["Comercio Total"] = df_sub["Exportaciones"] + df_sub["Importaciones"]
-            df_sub = df_sub.sort_values("Saldo", ascending=False)
-
-            st.dataframe(
-                df_sub.style.format({
-                    "Exportaciones": "${:,.1f}",
-                    "Importaciones": "${:,.1f}",
-                    "Saldo": "${:+,.1f}",
-                    "Comercio Total": "${:,.1f}",
-                }),
-                use_container_width=True,
-                hide_index=True,
-            )
-
-            df_prod_sal = (
-                df_act.assign(
-                    exp_m=np.where(df_act["flujo"].str.lower().str.contains("export"), df_act["valor_usd"] / 1e6, 0.0),
-                    imp_m=np.where(df_act["flujo"].str.lower().str.contains("import"), df_act["valor_usd"] / 1e6, 0.0),
-                )
-                .groupby(["subsector", "producto"], as_index=False)[["exp_m", "imp_m"]]
-                .sum()
-            )
-            df_prod_sal["saldo_m"] = df_prod_sal["exp_m"] - df_prod_sal["imp_m"]
-
-            col_sup, col_def = st.columns(2)
-            with col_sup:
-                st.markdown(f"#### 🟢 Top 8 Productos con Mayor Superávit ({anio_act})")
-                top_sup = df_prod_sal[df_prod_sal["saldo_m"] > 0].sort_values("saldo_m", ascending=False).head(8)
-                st.dataframe(
-                    top_sup[["subsector", "producto", "saldo_m"]].rename(
-                        columns={"subsector": "Subsector", "producto": "Producto", "saldo_m": "Superávit (MDD)"}
-                    ).style.format({"Superávit (MDD)": "${:+,.1f}"}),
-                    use_container_width=True,
-                    hide_index=True,
-                )
-            with col_def:
-                st.markdown(f"#### 🔴 Top 8 Productos con Mayor Déficit ({anio_act})")
-                top_def = df_prod_sal[df_prod_sal["saldo_m"] < 0].sort_values("saldo_m", ascending=True).head(8)
-                st.dataframe(
-                    top_def[["subsector", "producto", "saldo_m"]].rename(
-                        columns={"subsector": "Subsector", "producto": "Producto", "saldo_m": "Déficit (MDD)"}
-                    ).style.format({"Déficit (MDD)": "${:+,.1f}"}),
-                    use_container_width=True,
-                    hide_index=True,
-                )
-
-        with tab_bal_sk:
-            FLUJOS_BALANZA_SANKEY = {
-                "Capítulo → País": ["capitulo_nom", "pais_socio"],
-                "País → Capítulo": ["pais_socio", "capitulo_nom"],
-                "Producto / Fracción → País": ["prod_etiqueta", "pais_socio"],
-                "País → Producto / Fracción": ["pais_socio", "prod_etiqueta"],
-                "Capítulo → Producto / Fracción → País": ["capitulo_nom", "prod_etiqueta", "pais_socio"],
-                "País → Capítulo → Producto / Fracción": ["pais_socio", "capitulo_nom", "prod_etiqueta"],
-                "Subsector → Capítulo → País": ["subsector", "capitulo_nom", "pais_socio"],
-                "País → Subsector → Capítulo": ["pais_socio", "subsector", "capitulo_nom"],
-            }
-
-            sk_b1, sk_b2, sk_b3 = st.columns([1.0, 1.6, 1.1])
-            with sk_b1:
-                flujo_sk_sel = st.selectbox("🔄 Flujo a desglosar", ["Exportaciones", "Importaciones"], key="bal_sk_flujo")
-            with sk_b2:
-                orden_bal_sk = st.selectbox("🔀 Orden del flujo", list(FLUJOS_BALANZA_SANKEY.keys()), key="bal_sk_orden")
-            with sk_b3:
-                top_n_bal = st.slider("🏆 Máx. nodos por nivel", 4, 20, 10, 1, key="bal_sk_top")
-
-            mask_f = es_exp if flujo_sk_sel == "Exportaciones" else es_imp
-            df_bsk = df_bf[mask_f].copy()
-
-            if df_bsk.empty:
-                st.info(f"Sin datos de {flujo_sk_sel.lower()} para el Sankey.")
-            else:
-                if "subsector" not in df_bsk.columns:
-                    df_bsk["subsector"] = df_bsk["capitulo"].apply(clasificar_subsector_agro)
-                if "fraccion_nico" in df_bsk.columns:
-                    df_bsk["prod_etiqueta"] = df_bsk["fraccion_nico"].astype(str)
-                else:
-                    df_bsk["prod_etiqueta"] = (
-                        df_bsk["fraccion_hs"].astype(str) + "-" + df_bsk["nico"].astype(str) + " | " + df_bsk["producto"].astype(str)
-                    )
-
-                dims_bal = FLUJOS_BALANZA_SANKEY[orden_bal_sk]
-                for dim_col in dims_bal:
-                    top_vals = df_bsk.groupby(dim_col)["valor_usd"].sum().nlargest(top_n_bal).index
-                    df_bsk = df_bsk[df_bsk[dim_col].isin(top_vals)].copy()
-
-                pref_bal = {
-                    "subsector": "S",
-                    "capitulo_nom": "C",
-                    "prod_etiqueta": "P",
-                    "pais_socio": "G",
-                }
-                nombres_nivel_bal = {
-                    "S": "Subsector",
-                    "C": "Capítulo HS2",
-                    "P": "Fracción / Producto",
-                    "G": "País socio",
-                }
-                paletas_bal = {
-                    "S": ["#a855f7", "#8b5cf6", "#ec4899", "#06b6d4"],
-                    "C": ["#22c55e", "#10b981", "#84cc16", "#16a34a", "#34d399", "#059669"],
-                    "P": ["#f59e0b", "#eab308", "#fbbf24", "#f97316", "#fb923c", "#d97706"],
-                    "G": ["#38bdf8", "#3b82f6", "#0ea5e9", "#818cf8", "#2dd4bf", "#60a5fa"],
-                }
-
-                for dim_col in dims_bal:
-                    df_bsk[f"n_{dim_col}"] = f"{pref_bal[dim_col]}|" + df_bsk[dim_col].astype(str)
-
-                links_list_b = []
-                for i_b in range(len(dims_bal) - 1):
-                    c_src = f"n_{dims_bal[i_b]}"
-                    c_tgt = f"n_{dims_bal[i_b + 1]}"
-                    agg_b = df_bsk.groupby([c_src, c_tgt], as_index=False)["valor_usd"].sum()
-                    agg_b = agg_b.rename(columns={c_src: "src", c_tgt: "tgt"})
-                    agg_b["val_m"] = agg_b["valor_usd"] / 1e6
-                    links_list_b.append(agg_b)
-
-                links_b = pd.concat(links_list_b, ignore_index=True)
-                links_b = links_b[links_b["val_m"] > 0]
-
-                if links_b.empty:
-                    st.info(f"Sin enlaces suficientes de {flujo_sk_sel.lower()} para construir el Sankey.")
-                else:
-                    nodos_b = list(dict.fromkeys(links_b["src"].tolist() + links_b["tgt"].tolist()))
-                    idx_b = {n: i for i, n in enumerate(nodos_b)}
-                    cnt_b = {k: 0 for k in paletas_bal}
-                    lbl_b_full, col_b, cmap_b = [], [], {}
-
-                    for n in nodos_b:
-                        p_n, e_n = n.split("|", 1)
-                        pal = paletas_bal.get(p_n, ["#64748b"])
-                        hx = pal[cnt_b[p_n] % len(pal)]
-                        cnt_b[p_n] += 1
-                        lbl_b_full.append(e_n)
-                        col_b.append(hx)
-                        cmap_b[n] = hx
-
-                    prefijos_ord_b = [pref_bal[d] for d in dims_bal]
-                    n_cols_b = len(prefijos_ord_b)
-                    tot_src_b = links_b.groupby("src")["val_m"].sum().to_dict()
-                    tot_tgt_b = links_b.groupby("tgt")["val_m"].sum().to_dict()
-                    val_nodo_b = {n: max(tot_src_b.get(n, 0.0), tot_tgt_b.get(n, 0.0)) for n in nodos_b}
-
-                    nodos_por_col_b = {p: [] for p in prefijos_ord_b}
-                    for n in nodos_b:
+                    nodos_por_col = {p: [] for p in prefijos_orden}
+                    for n in nodos_unicos:
                         p_n = n.split("|", 1)[0]
-                        if p_n in nodos_por_col_b:
-                            nodos_por_col_b[p_n].append(n)
-                    for p_n in nodos_por_col_b:
-                        nodos_por_col_b[p_n].sort(key=lambda x: val_nodo_b.get(x, 0.0), reverse=True)
+                        if p_n in nodos_por_col:
+                            nodos_por_col[p_n].append(n)
+                    for p_n in nodos_por_col:
+                        nodos_por_col[p_n].sort(key=lambda x: val_nodo.get(x, 0.0), reverse=True)
 
-                    # Márgenes amplios a izquierda y derecha para colocar los nombres fuera del diagrama
-                    x_dom_0, x_dom_1, y_dom_0, y_dom_1 = 0.25, 0.75, 0.04, 0.90
-                    node_x_b, node_y_b, node_labels_b_plot, anotaciones_b = [], [], [], []
+                    x_dom_0, x_dom_1, y_dom_0, y_dom_1 = 0.20, 0.80, 0.04, 0.90
+                    node_x_pos, node_y_pos, node_labels_plot, anotaciones_ext = [], [], [], []
+                    nombres_nivel = {"C": "Cultivo", "V": "Variedad", "E": "Estado", "M": "Municipio"}
 
-                    for col_i, pref_col in enumerate(prefijos_ord_b):
-                        x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_b - 1 else col_i / (n_cols_b - 1))
-                        anotaciones_b.append(
+                    for col_i, pref_col in enumerate(prefijos_orden):
+                        x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sk - 1 else col_i / (n_cols_sk - 1))
+                        anotaciones_ext.append(
                             dict(
-                                x=x_dom_0 + x_col_rel * (x_dom_1 - x_dom_0),
-                                y=0.97,
-                                xref="paper",
-                                yref="paper",
-                                text=f"<b>{nombres_nivel_bal.get(pref_col, '')}</b>",
-                                showarrow=False,
-                                xanchor="center",
+                                x=x_dom_0 + x_col_rel * (x_dom_1 - x_dom_0), y=0.96, xref="paper", yref="paper",
+                                text=f"<b>{nombres_nivel.get(pref_col, '')}</b>", showarrow=False, xanchor="center",
                                 font=dict(color="#d4af37", size=12),
                             )
                         )
 
-                    def _acortar_bal(txt: str, max_len: int = 34) -> str:
-                        return txt if len(txt) <= max_len else txt[: max_len - 1] + "…"
-
-                    for n in nodos_b:
+                    for n in nodos_unicos:
                         pref_n, etiq_n = n.split("|", 1)
-                        col_i = prefijos_ord_b.index(pref_n)
-                        lista_col = nodos_por_col_b[pref_n]
+                        col_i = prefijos_orden.index(pref_n)
+                        lista_col = nodos_por_col[pref_n]
                         pos_i, n_en_col = lista_col.index(n), len(lista_col)
-                        x_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_b - 1 else col_i / (n_cols_b - 1))
-                        y_rel = 0.5 if n_en_col == 1 else (0.03 + 0.94 * (pos_i / (n_en_col - 1)))
-                        node_x_b.append(x_rel)
-                        node_y_b.append(y_rel)
+                        x_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_sk - 1 else col_i / (n_cols_sk - 1))
+                        y_rel = 0.5 if n_en_col == 1 else (0.04 + 0.92 * (pos_i / (n_en_col - 1)))
+                        node_x_pos.append(x_rel)
+                        node_y_pos.append(y_rel)
                         y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
 
                         if col_i == 0:
-                            node_labels_b_plot.append("")
-                            anotaciones_b.append(
-                                dict(
-                                    x=x_dom_0 - 0.012,
-                                    y=y_paper,
-                                    xref="paper",
-                                    yref="paper",
-                                    text=_acortar_bal(etiq_n, 34),
-                                    showarrow=False,
-                                    xanchor="right",
-                                    yanchor="middle",
-                                    bgcolor="rgba(11, 19, 37, 0.85)",
-                                    borderpad=2,
-                                    font=dict(color="#ffffff", size=11),
-                                )
-                            )
-                        elif col_i == n_cols_b - 1:
-                            node_labels_b_plot.append("")
-                            anotaciones_b.append(
-                                dict(
-                                    x=x_dom_1 + 0.012,
-                                    y=y_paper,
-                                    xref="paper",
-                                    yref="paper",
-                                    text=_acortar_bal(etiq_n, 34),
-                                    showarrow=False,
-                                    xanchor="left",
-                                    yanchor="middle",
-                                    bgcolor="rgba(11, 19, 37, 0.85)",
-                                    borderpad=2,
-                                    font=dict(color="#ffffff", size=11),
-                                )
-                            )
+                            node_labels_plot.append("")
+                            anotaciones_ext.append(dict(x=x_dom_0 - 0.015, y=y_paper, xref="paper", yref="paper", text=etiq_n, showarrow=False, xanchor="right", yanchor="middle", font=dict(color="#ffffff", size=11)))
+                        elif col_i == n_cols_sk - 1:
+                            node_labels_plot.append("")
+                            anotaciones_ext.append(dict(x=x_dom_1 + 0.015, y=y_paper, xref="paper", yref="paper", text=etiq_n, showarrow=False, xanchor="left", yanchor="middle", font=dict(color="#ffffff", size=11)))
                         else:
-                            node_labels_b_plot.append(_acortar_bal(etiq_n, 24))
+                            node_labels_plot.append(etiq_n)
 
-                    alto_bal_sk = max(520, min(860, max((len(v) for v in nodos_por_col_b.values()), default=6) * 38))
-                    fig_bsk = go.Figure(
+                    fig_sankey = go.Figure(
                         data=[
                             go.Sankey(
                                 arrangement="freeform",
                                 domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
-                                textfont=dict(color="#ffffff", size=11, family="Arial, sans-serif"),
                                 node=dict(
-                                    pad=16,
-                                    thickness=18,
-                                    line=dict(color="#0b1325", width=0.8),
-                                    label=node_labels_b_plot,
-                                    x=node_x_b,
-                                    y=node_y_b,
-                                    color=col_b,
-                                    customdata=lbl_b_full,
-                                    hovertemplate="<b>%{customdata}</b><br>Total: $%{value:,.2f} M USD<extra></extra>",
+                                    pad=18, thickness=20, line=dict(color="#0b1325", width=1.0),
+                                    label=node_labels_plot, x=node_x_pos, y=node_y_pos,
+                                    color=node_colors, customdata=node_labels,
+                                    hovertemplate="%{customdata}<br>Total: %{value:,.2f} " + unidad + "<extra></extra>",
                                 ),
                                 link=dict(
-                                    source=[idx_b[s] for s in links_b["src"]],
-                                    target=[idx_b[t] for t in links_b["tgt"]],
-                                    value=links_b["val_m"].tolist(),
-                                    color=[hex_to_rgba(cmap_b.get(s, "#22c55e"), 0.36) for s in links_b["src"]],
-                                    hovertemplate="%{source.customdata} → %{target.customdata}<br>$%{value:,.2f} M USD<extra></extra>",
+                                    source=[idx_map[s] for s in links_df["src"]],
+                                    target=[idx_map[t] for t in links_df["tgt"]],
+                                    value=links_df["val"].tolist(), color=link_colors,
+                                    hovertemplate="%{source.customdata} → %{target.customdata}<br>%{value:,.2f} " + unidad + "<extra></extra>",
                                 ),
                             )
                         ]
                     )
-                    fig_bsk.update_layout(
-                        title=dict(
-                            text=f"Flujo de {flujo_sk_sel} ({orden_bal_sk}, {anios_b[0]}–{anios_b[1]}) — Millones de USD",
-                            font=dict(color="#ffffff", size=15),
-                        ),
-                        font=dict(color="#ffffff", size=12),
-                        paper_bgcolor="#0b1325",
-                        plot_bgcolor="#0b1325",
-                        annotations=anotaciones_b,
-                        uirevision=f"bal_sk_{flujo_sk_sel}_{orden_bal_sk}_{anios_b[0]}_{anios_b[1]}_{top_n_bal}",
-                        margin=dict(l=15, r=15, t=55, b=15),
-                        height=alto_bal_sk,
+                    fig_sankey.update_layout(
+                        title=dict(text=f"Sankey de {metrica_activa} ({unidad}) — {sufijo_anio_sk} ({etiqueta_alcance}{foco_txt})", font=dict(color="#ffffff", size=16)),
+                        font=dict(color="#ffffff", size=12), paper_bgcolor="#0b1325", plot_bgcolor="#0b1325",
+                        annotations=anotaciones_ext, uirevision=f"sankey_{metrica_activa}_{orden_sankey_flujo}_{sufijo_anio_sk}",
+                        margin=dict(l=20, r=20, t=55, b=20), height=540,
                     )
-                    st.plotly_chart(fig_bsk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="balanza_sankey")
+                    st.plotly_chart(fig_sankey, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key=f"sankey_chart_flujo_{metrica_activa}")
 
-        with tab_bal_top:
-            tc1, tc2 = st.columns(2)
-            with tc1:
-                st.markdown("#### 🌎 Top 10 Países Socios (M USD)")
-                df_top_paises = (
-                    df_bf.assign(
-                        exp_m=np.where(es_exp, df_bf["valor_usd"] / 1e6, 0.0),
-                        imp_m=np.where(es_imp, df_bf["valor_usd"] / 1e6, 0.0),
-                    )
-                    .groupby("pais_socio", as_index=False)[["exp_m", "imp_m"]]
-                    .sum()
-                )
-                df_top_paises["total_m"] = df_top_paises["exp_m"] + df_top_paises["imp_m"]
-                df_top_paises = df_top_paises.sort_values("total_m", ascending=False).head(10)
+                # -----------------------------------------------------------------
+                # RESUMEN DETALLADO POR VARIABLE, VARIACIÓN ANUAL Y TMAC (CAGR)
+                # -----------------------------------------------------------------
+                st.markdown("### 📋 Resumen Detallado por Variable, Variación Anual y TMAC")
+                df_resumen = agregar_siacon(df, ["anio"]).sort_values("anio")
 
-                fig_tp = go.Figure()
-                fig_tp.add_trace(go.Bar(y=df_top_paises["pais_socio"], x=df_top_paises["exp_m"], name="Exportaciones", orientation="h", marker_color="#22c55e"))
-                fig_tp.add_trace(go.Bar(y=df_top_paises["pais_socio"], x=df_top_paises["imp_m"], name="Importaciones", orientation="h", marker_color="#ef4444"))
-                fig_tp.update_layout(
-                    template="plotly_dark", barmode="group", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                    font=dict(color="#ffffff"), yaxis=dict(autorange="reversed", title=""), xaxis=dict(title="Millones de USD"),
-                    margin=dict(l=10, r=20, t=20, b=20), height=420,
-                )
-                st.plotly_chart(fig_tp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_top_paises")
+                cols_metric_cards = st.columns(len(cols_to_plot))
+                for idx, m_label in enumerate(cols_to_plot):
+                    with cols_metric_cards[idx]:
+                        with st.container(border=True):
+                            tmac = None
+                            if len(df_resumen) >= 2:
+                                tmac = calcular_tmac(
+                                    float(df_resumen[m_label].iloc[0]),
+                                    float(df_resumen[m_label].iloc[-1]),
+                                    int(df_resumen["anio"].iloc[-1]) - int(df_resumen["anio"].iloc[0]),
+                                )
+                            tmac_txt = f" | TMAC: {'+' if tmac >= 0 else ''}{tmac:.2f}%" if tmac is not None else ""
+                            st.markdown(f"#### 📊 {m_label.upper()}{tmac_txt}")
+                            st.markdown("---")
 
-            with tc2:
-                st.markdown("#### 🥑 Top 10 Productos HS4 (M USD)")
-                df_top_prods = (
-                    df_bf.assign(
-                        exp_m=np.where(es_exp, df_bf["valor_usd"] / 1e6, 0.0),
-                        imp_m=np.where(es_imp, df_bf["valor_usd"] / 1e6, 0.0),
-                    )
-                    .groupby("producto", as_index=False)[["exp_m", "imp_m"]]
-                    .sum()
-                )
-                df_top_prods["total_m"] = df_top_prods["exp_m"] + df_top_prods["imp_m"]
-                df_top_prods = df_top_prods.sort_values("total_m", ascending=False).head(10)
+                            val_anterior = None
+                            for _, row in df_resumen.iterrows():
+                                val_actual = float(row[m_label])
+                                anio_actual = int(row["anio"])
 
-                fig_tprod = go.Figure()
-                fig_tprod.add_trace(go.Bar(y=df_top_prods["producto"].str.slice(0, 32), x=df_top_prods["exp_m"], name="Exportaciones", orientation="h", marker_color="#22c55e"))
-                fig_tprod.add_trace(go.Bar(y=df_top_prods["producto"].str.slice(0, 32), x=df_top_prods["imp_m"], name="Importaciones", orientation="h", marker_color="#ef4444"))
-                fig_tprod.update_layout(
-                    template="plotly_dark", barmode="group", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                    font=dict(color="#ffffff"), yaxis=dict(autorange="reversed", title=""), xaxis=dict(title="Millones de USD"),
-                    margin=dict(l=10, r=20, t=20, b=20), height=420,
-                )
-                st.plotly_chart(fig_tprod, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_top_prods")
+                                if val_anterior is not None and val_anterior != 0:
+                                    var_pct = ((val_actual - val_anterior) / abs(val_anterior)) * 100
+                                    if var_pct > 0:
+                                        badge = f"<span style='color: #4ade80; font-weight: 600; margin-left: 6px;'>▲ +{var_pct:.1f}%</span>"
+                                    elif var_pct < 0:
+                                        badge = f"<span style='color: #f87171; font-weight: 600; margin-left: 6px;'>▼ {var_pct:.1f}%</span>"
+                                    else:
+                                        badge = "<span style='color: #94a3b8; font-weight: 600; margin-left: 6px;'>0.0%</span>"
+                                else:
+                                    badge = "<span style='color: #94a3b8; font-weight: 600; margin-left: 6px;'>Base</span>"
 
-            st.markdown("#### 📥 Descargar Datos Filtrados de Balanza")
-            dc1, dc2 = st.columns(2)
-            df_b_exp = df_bf[["anio", "flujo", "capitulo_nom", "fraccion_hs", "nico", "producto", "pais_socio", "valor_usd"]].copy()
-            with dc1:
+                                val_anterior = val_actual
+                                st.markdown(
+                                    f"""
+                                    <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px;'>
+                                        <span style='color: #8b9bb4; font-weight: bold;'>Año {anio_actual}:</span>
+                                        <div style='text-align: right;'>
+                                            <span style='color: #ffffff; font-weight: bold;'>{val_actual:,.2f}</span>{badge}
+                                        </div>
+                                    </div>
+                                    """,
+                                    unsafe_allow_html=True,
+                                )
+            else:
+                st.info("No se encontraron registros en la Base de Datos para esta combinación exacta de filtros.")
+        except Exception as e:
+            st.warning(f"Error consultando la base de datos: {e}")
+
+    st.markdown("---")
+
+    # -----------------------------------------------------------------------------
+    # 5. SECCIÓN 2: MAPAS Y GENERACIÓN DE INTELIGENCIA
+    # -----------------------------------------------------------------------------
+    st.markdown("<h4 style='color: #d4af37 !important;'>2. Mapa y Reporte</h4>", unsafe_allow_html=True)
+    st.caption("Genera mapas ponderados y análisis agroclimático.")
+
+    c9, c10, c11, c12 = st.columns(4)
+    with c9:
+        nivel = st.selectbox("🌐 NIVEL DE MAPEO", ["Municipal", "Estatal"], index=0)
+    with c10:
+        st.write("")
+        generar_mapa = st.checkbox("🗺️ GENERAR MAPA", value=True)
+    with c11:
+        anios_mapa = st.multiselect("📅 AÑOS MAPA", [str(y) for y in range(2003, 2026)], default=["2024"], disabled=not generar_mapa)
+    with c12:
+        tipo_etiqueta = st.selectbox("🏷️ TOP 10 DESTACADOS", ["Mostrar Puntos y Tabla", "Ocultar"], disabled=not generar_mapa)
+
+    API_URL = "https://siacon-api-2m6lhlkauq-uc.a.run.app/consulta"
+    BASE_FILE_URL = "https://siacon-api-2m6lhlkauq-uc.a.run.app/archivos/"
+
+    st.write("")
+    col_btn1, col_btn2 = st.columns(2)
+    with col_btn1:
+        btn_mapa_rapido = st.button("🗺️ Generar Solo Mapa (Rápido)", type="secondary", use_container_width=True)
+    with col_btn2:
+        btn_ia_completo = st.button("🚀 Análisis (Excel)", type="primary", use_container_width=True)
+
+    if btn_mapa_rapido:
+        if not generar_mapa or not anios_mapa:
+            st.error("⚠️ Activa 'Generar Mapa' y selecciona al menos un año.")
+        elif not datos_disponibles:
+            st.error("⚠️ No hay datos disponibles para dibujar el mapa. Verifica tus filtros en la Sección 1.")
+        elif geo_estados_data is None or geo_municipios_data is None:
+            st.error("⚠️ No se encontraron los archivos GeoJSON en el repositorio.")
+        else:
+            with st.spinner("🗺️ Renderizando mapas..."):
+                st.markdown("---")
+                for anio_mapa_str in sorted(anios_mapa):
+                    anio_mapa = int(anio_mapa_str)
+                    df_mapa_anio = df[df["anio"] == anio_mapa]
+                    if df_mapa_anio.empty:
+                        st.warning(f"No hay datos registrados para el año {anio_mapa} con estos filtros.")
+                        continue
+
+                    for metrica_activa in metricas_seleccionadas:
+                        with st.container():
+                            unidad = UNIDADES_METRICAS.get(metrica_activa, "")
+                            st.markdown(f"<h3 style='text-align: center; color: #e2e8f0; margin-bottom: 20px;'>🗺️ Distribución de {metrica_activa} ({unidad}) - {anio_mapa}</h3>", unsafe_allow_html=True)
+
+                            geojson_usar = geo_estados_data if nivel == "Estatal" else geo_municipios_data
+                            columna_df = "estado" if nivel == "Estatal" else "municipio"
+                            group_cols = [columna_df, "estado"] if nivel == "Municipal" else [columna_df]
+
+                            df_agrupado = agregar_siacon(df_mapa_anio, group_cols)
+                            df_agrupado = df_agrupado[~df_agrupado[columna_df].isin(["Nacional", "General"])]
+
+                            def limpiar_estado(nombre_estado):
+                                if not isinstance(nombre_estado, str):
+                                    return ""
+                                n = "".join(c for c in unicodedata.normalize("NFD", nombre_estado.lower()) if unicodedata.category(c) != "Mn")
+                                for orig, rep in [
+                                    ("veracruz de ignacio de la llave", "veracruz"),
+                                    ("coahuila de zaragoza", "coahuila"),
+                                    ("michoacan de ocampo", "michoacan"),
+                                    ("estado de mexico", "mexico"),
+                                ]:
+                                    n = n.replace(orig, rep)
+                                return n.strip()
+
+                            if nivel == "Municipal" and "estado" in df_agrupado.columns:
+                                df_agrupado["estado_limpio"] = df_agrupado["estado"].apply(limpiar_estado)
+
+                            mapa_estados = {}
+                            if nivel == "Municipal" and geo_estados_data:
+                                for f_est in geo_estados_data["features"]:
+                                    cve = f_est["properties"].get("CVEGEO") or f_est["properties"].get("CVE_ENT")
+                                    nom = f_est["properties"].get("NOMGEO") or f_est["properties"].get("NOM_ENT")
+                                    if cve and nom:
+                                        mapa_estados[cve] = nom
+
+                            geo_records = []
+                            for f in geojson_usar["features"]:
+                                record = {"id": f["id"], columna_df: f["properties"].get("NOMGEO", "")}
+                                if nivel == "Municipal":
+                                    cve_ent = f["properties"].get("CVE_ENT") or (f["properties"].get("CVEGEO", "")[:2] if len(f["properties"].get("CVEGEO", "")) >= 2 else None)
+                                    estado_geo = mapa_estados.get(cve_ent, "")
+                                    record["estado_geo"] = estado_geo
+                                    record["estado_limpio"] = limpiar_estado(estado_geo)
+                                geo_records.append(record)
+
+                            df_all = pd.DataFrame(geo_records)
+                            if nivel == "Municipal" and "estado_limpio" in df_all.columns and "estado_limpio" in df_agrupado.columns:
+                                df_plot_map = pd.merge(df_all, df_agrupado, on=[columna_df, "estado_limpio"], how="left").fillna({metrica_activa: 0})
+                            else:
+                                df_plot_map = pd.merge(df_all, df_agrupado, on=columna_df, how="left").fillna({metrica_activa: 0})
+
+                            valores_positivos = pd.to_numeric(df_plot_map[metrica_activa], errors="coerce").fillna(0)
+                            valores_positivos = valores_positivos[valores_positivos > 0]
+                            limite_color = max(float(valores_positivos.quantile(0.98)) if not valores_positivos.empty else 1.0, 1e-9)
+
+                            try:
+                                fig_mapa = px.choropleth(
+                                    df_plot_map, geojson=geojson_usar, locations="id", color=metrica_activa,
+                                    color_continuous_scale=[[0.00, "#f1f5f9"], [0.10, "#d9f0a3"], [0.25, "#addd8e"], [0.45, "#78c679"], [0.65, "#41ab5d"], [0.82, "#238443"], [1.00, "#005a32"]],
+                                    range_color=(0, limite_color), hover_name=columna_df,
+                                    hover_data={metrica_activa: ":,.2f", "id": False, "estado": False},
+                                )
+
+                                if nivel == "Municipal":
+                                    fig_mapa.update_traces(marker_line_width=0.1, marker_line_color="rgba(255, 255, 255, 0.2)")
+                                    estados_nombres = [f["properties"].get("NOMGEO", "") for f in geo_estados_data["features"]]
+                                    fig_mapa.add_trace(
+                                        go.Choropleth(
+                                            geojson=geo_estados_data, locations=estados_nombres, featureidkey="properties.NOMGEO",
+                                            z=[0] * len(estados_nombres), colorscale=[[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0)"]],
+                                            marker_line_width=1.0, marker_line_color="rgba(30, 41, 59, 0.4)", showscale=False, hoverinfo="skip",
+                                        )
+                                    )
+                                else:
+                                    fig_mapa.update_traces(marker_line_width=0.8, marker_line_color="rgba(255, 255, 255, 0.5)")
+
+                                df_top = pd.DataFrame()
+                                if tipo_etiqueta != "Ocultar":
+                                    df_top = df_plot_map[df_plot_map[metrica_activa] > 0].sort_values(metrica_activa, ascending=False).drop_duplicates(subset=[columna_df]).head(10)
+                                    lats, lons, texts = [], [], []
+                                    for _, row in df_top.iterrows():
+                                        val_num = row[metrica_activa]
+                                        nombre_display = f"{row[columna_df]}, {row['estado']}" if nivel == "Municipal" and pd.notna(row.get("estado")) else str(row[columna_df])
+                                        txt = f"{nombre_display}: {val_num:,.2f} {unidad}"
+                                        for f in geojson_usar["features"]:
+                                            if f["id"] == row["id"] and f.get("geometry"):
+                                                all_lons, all_lats = [], []
+                                                def extract_points(coords_list):
+                                                    if not coords_list:
+                                                        return
+                                                    if isinstance(coords_list[0], (int, float)):
+                                                        all_lons.append(coords_list[0])
+                                                        all_lats.append(coords_list[1])
+                                                    else:
+                                                        for item in coords_list:
+                                                            extract_points(item)
+                                                extract_points(f["geometry"].get("coordinates", []))
+                                                if all_lons and all_lats:
+                                                    lons.append((min(all_lons) + max(all_lons)) / 2)
+                                                    lats.append((min(all_lats) + max(all_lats)) / 2)
+                                                    texts.append(txt)
+                                                break
+                                    if lats and lons:
+                                        fig_mapa.add_scattergeo(lon=lons, lat=lats, hovertext=texts, mode="markers", marker=dict(size=5, color="#ef4444", line=dict(width=1, color="#ffffff")), name="Top 10")
+
+                                fig_mapa.update_geos(visible=False, projection_type="mercator", lonaxis_range=[-118.5, -86.0], lataxis_range=[14.0, 33.2], bgcolor="rgba(0,0,0,0)")
+                                fig_mapa.update_layout(
+                                    height=520, margin={"r": 10, "t": 10, "l": 10, "b": 10}, paper_bgcolor="#0b1325", plot_bgcolor="#0b1325", font=dict(color="#ffffff"),
+                                    geo=dict(bgcolor="rgba(0,0,0,0)", domain=dict(x=[0.0, 1.0], y=[0.0, 1.0])),
+                                    coloraxis_colorbar=dict(title=dict(text=unidad, font=dict(color="#ffffff")), tickfont=dict(color="#ffffff"), len=0.75, thickness=14),
+                                )
+
+                                plotly_map_config = {
+                                    "displaylogo": False,
+                                    "toImageButtonOptions": {"format": "png", "filename": f"mapa_{metrica_activa.lower().replace(' ', '_')}_{anio_mapa}", "height": 900, "width": 1600, "scale": 3},
+                                }
+                                map_col, table_col = st.columns([4.8, 1.4])
+                                with map_col:
+                                    st.plotly_chart(fig_mapa, use_container_width=True, theme=None, config=plotly_map_config)
+                                    buffer = io.StringIO()
+                                    fig_mapa.write_html(buffer, include_plotlyjs="cdn", config=plotly_map_config)
+                                    st.download_button(
+                                        label=f"⬇️ Descargar Mapa Interactivo de {metrica_activa} ({anio_mapa})",
+                                        data=buffer.getvalue().encode("utf-8"),
+                                        file_name=f"mapa_{metrica_activa.lower().replace(' ', '_')}_{anio_mapa}.html",
+                                        mime="text/html",
+                                        key=f"descarga_mapa_{metrica_activa}_{anio_mapa}",
+                                        use_container_width=True,
+                                    )
+                                with table_col:
+                                    if tipo_etiqueta != "Ocultar" and not df_top.empty:
+                                        st.markdown(f"#### 🏆 Top 10 {columna_df.capitalize()}")
+                                        df_top_table = df_top.copy()
+                                        if nivel == "Municipal" and "estado" in df_top_table.columns:
+                                            df_top_table[columna_df] = df_top_table.apply(lambda r: f"{r[columna_df]}, {r['estado']}" if pd.notna(r.get("estado")) else r[columna_df], axis=1)
+                                        df_top_table = df_top_table[[columna_df, metrica_activa]].sort_values(metrica_activa, ascending=False).reset_index(drop=True)
+                                        df_top_table.insert(0, "Lugar", [f"#{i}" for i in range(1, len(df_top_table) + 1)])
+                                        col_metrica_name = f"{metrica_activa}\n({unidad})"
+                                        df_top_table.rename(columns={columna_df: columna_df.capitalize(), metrica_activa: col_metrica_name}, inplace=True)
+                                        max_top = max(float(df_top_table[col_metrica_name].max()), 1e-9)
+                                        st.dataframe(
+                                            df_top_table.style.format({col_metrica_name: "{:,.2f}"}).bar(subset=[col_metrica_name], color="#238443", vmin=0, vmax=max_top),
+                                            hide_index=True, use_container_width=True, height=min(420, 36 * (len(df_top_table) + 1)),
+                                        )
+                            except Exception as e:
+                                st.error(f"Error renderizando el mapa geoespacial: {e}")
+                            st.markdown("<br><hr>", unsafe_allow_html=True)
+
+    # ----------------- ANÁLISIS PROFUNDO (CLOUD RUN) -----------------
+    if "ia_reporte_cache" not in st.session_state:
+        st.session_state["ia_reporte_cache"] = None
+
+    if btn_ia_completo:
+        if not metricas_seleccionadas:
+            st.error("⚠️ Define al menos una 'Métrica' en la Sección 1.")
+        else:
+            rango_txt = f"del año {anios[0]} al {anios[1]}"
+            cobertura = estado_input if estado_input != "Todos" else "Nacional"
+            metricas_agente = ", ".join(metricas_seleccionadas)
+            if cultivos_seleccionados:
+                partes_cv = [f"{c} (variedades: {', '.join(variedades_por_cultivo.get(c, []))})" if variedades_por_cultivo.get(c) else f"{c} (todas las variedades)" for c in cultivos_seleccionados]
+                prompt_agente = f"Genera un reporte de {metricas_agente.lower()} para los cultivos y variedades: {'; '.join(partes_cv)}"
+            else:
+                prompt_agente = f"Genera un reporte de {metricas_agente.lower()} para todos los cultivos"
+                if variedades_globales:
+                    prompt_agente += f" con variedades {', '.join(variedades_globales)}"
+            if grupo_cultivos_sel != "Todos":
+                prompt_agente += f" (clasificación de cultivos: {grupo_cultivos_sel})"
+            prompt_agente += f" en cobertura {cobertura}."
+            if municipio_input:
+                prompt_agente += f" Filtra estrictamente por el municipio {municipio_input}."
+            if ciclos:
+                prompt_agente += f" Ciclos: {', '.join(ciclos)}."
+            if modalidades:
+                prompt_agente += f" Modalidad: {', '.join(modalidades)}."
+            prompt_agente += f" {rango_txt}. Nivel requerido para el reporte: {nivel.lower()}. Exporta a excel y devuelve el Análisis Agroclimático textual."
+
+            with st.spinner("🧠 El Agente SIACON está analizando el clima, sequía y generando el reporte..."):
+                try:
+                    respuesta = requests.post(API_URL, json={"pregunta": prompt_agente}, timeout=900)
+                    respuesta.raise_for_status()
+                    datos = respuesta.json()
+                    if datos.get("ok"):
+                        excel_descargas, errores_descarga = [], []
+                        for doc in datos.get("archivos", []):
+                            if str(doc).lower().endswith(".xlsx"):
+                                nombre_doc = str(doc).split("/")[-1]
+                                url_doc = f"{BASE_FILE_URL}{quote(str(doc).lstrip('/'), safe='/')}"
+                                try:
+                                    r_doc = requests.get(url_doc, timeout=120)
+                                    if r_doc.status_code == 200 and r_doc.content[:4] == b"PK\x03\x04":
+                                        excel_descargas.append({"nombre": nombre_doc, "bytes": r_doc.content})
+                                    else:
+                                        errores_descarga.append(f"No se pudo validar {nombre_doc} (HTTP {r_doc.status_code}).")
+                                except Exception as e_dl:
+                                    errores_descarga.append(f"Error descargando {nombre_doc}: {e_dl}")
+                        st.session_state["ia_reporte_cache"] = {"excels": excel_descargas, "errores": errores_descarga, "texto": datos.get("respuesta", "")}
+                    else:
+                        st.error(f"❌ Error del agente: {datos.get('error', 'Desconocido')}")
+                except requests.exceptions.ReadTimeout:
+                    st.error("❌ El servidor tardó demasiado en responder (Timeout). Intenta reducir el rango de años.")
+                except Exception as e:
+                    st.error(f"❌ Error de conexión al contenedor: {e}")
+
+    if st.session_state.get("ia_reporte_cache"):
+        cache_ia = st.session_state["ia_reporte_cache"]
+        res_col1, res_col2 = st.columns([1, 1.2])
+        with res_col1:
+            st.markdown("### 📥 Descargar Matrices de Excel")
+            for idx_x, item_x in enumerate(cache_ia["excels"]):
                 st.download_button(
-                    "⬇️ Descargar Balanza (CSV)",
-                    data=df_b_exp.to_csv(index=False).encode("utf-8-sig"),
-                    file_name=f"balanza_agro_{anios_b[0]}_{anios_b[1]}.csv",
-                    mime="text/csv",
-                    use_container_width=True,
-                    key="dl_bal_csv",
+                    label=f"⬇️ {item_x['nombre']}", data=item_x["bytes"], file_name=item_x["nombre"],
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True, key=f"dl_excel_ia_{idx_x}_{item_x['nombre']}",
                 )
-            with dc2:
-                xlsx_bal = df_a_excel_bytes(df_b_exp, "Balanza_Agro")
-                if xlsx_bal:
-                    st.download_button(
-                        "⬇️ Descargar Balanza (Excel)",
-                        data=xlsx_bal,
-                        file_name=f"balanza_agro_{anios_b[0]}_{anios_b[1]}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True,
-                        key="dl_bal_xlsx",
-                    )
+            for err_dl in cache_ia["errores"]:
+                st.warning(f"⚠️ {err_dl}")
+        with res_col2:
+            st.markdown("### 🧠 Reporte Agroclimático Ejecutivo")
+            texto_respuesta = cache_ia["texto"]
+            if "ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO" in texto_respuesta:
+                analisis_limpio = texto_respuesta.split("ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO")[-1].strip("=\n ")
+                st.markdown(f'<div class="analisis-box">{analisis_limpio}</div>', unsafe_allow_html=True)
+            else:
+                st.info(texto_respuesta)
 
-# =============================================================================
-# 8. SECCIÓN 5: AVANCE DE SIEMBRAS Y COSECHAS MENSUALES (2018 - 2027)
-# =============================================================================
-st.markdown("---")
-st.markdown(
-    "<h4 style='color: #d4af37 !important;'>5. Avance de Siembras y Cosechas Mensuales (2018 – 2027)</h4>",
-    unsafe_allow_html=True,
-)
+with tab_avance:
+    # =============================================================================
+    # 8. SECCIÓN 5: AVANCE DE SIEMBRAS Y COSECHAS MENSUALES (2018 - 2027)
+    # =============================================================================
+    st.markdown("---")
+    st.markdown(
+        "<h4 style='color: #d4af37 !important;'>5. Avance de Siembras y Cosechas Mensuales (2018 – 2027)</h4>",
+        unsafe_allow_html=True,
+    )
 
-df_avance_raw = cargar_avance_agricola()
+    df_avance_raw = cargar_avance_agricola()
 
-if df_avance_raw.empty:
-    st.info("ℹ️ Sube `avance_agricola_mensual.parquet` al bucket `agro-datos` en Supabase Storage para activar este módulo.")
-else:
-    MESES_AV = {
-        1: "Ene", 2: "Feb", 3: "Mar", 4: "Abr", 5: "May", 6: "Jun",
-        7: "Jul", 8: "Ago", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dic",
-    }
-    METRICAS_AV_MAP = {
-        "Superficie sembrada (ha)": ("sembrada", "sembrada_mes_real", "ha"),
-        "Superficie cosechada (ha)": ("cosechada", "cosechada_mes_real", "ha"),
-        "Superficie siniestrada (ha)": ("siniestrada", "siniestrada_mes_real", "ha"),
-        "Producción (ton)": ("produccion", "produccion_mes_real", "ton"),
-    }
-
-    av_f1, av_f2, av_f3, av_f4, av_f5 = st.columns([1.3, 1.0, 1.0, 1.0, 1.1])
-    with av_f1:
-        cults_av = sorted(df_avance_raw["cultivo"].dropna().astype(str).unique().tolist())
-        def_cult_av = ["Maíz grano"] if "Maíz grano" in cults_av else cults_av[:1]
-        av_cult_sel = st.multiselect("🌾 Cultivo(s)", cults_av, default=def_cult_av, key="av_cult")
-    with av_f2:
-        ests_av = ["Todos"] + sorted(df_avance_raw["estado"].dropna().astype(str).unique().tolist())
-        av_est_sel = st.selectbox("📍 Estado", ests_av, key="av_est")
-    with av_f3:
-        ciclos_av = sorted(df_avance_raw["ciclo"].dropna().astype(str).unique().tolist())
-        av_ciclo_sel = st.multiselect("🌤️ Ciclo", ciclos_av, default=[], key="av_ciclo")
-    with av_f4:
-        mods_av = sorted(df_avance_raw["modalidad"].dropna().astype(str).unique().tolist())
-        av_mod_sel = st.multiselect("💧 Modalidad", mods_av, default=[], key="av_mod")
-    with av_f5:
-        av_metrica_lbl = st.selectbox("📊 Variable", list(METRICAS_AV_MAP.keys()), key="av_metrica")
-
-    col_acum, col_real, unidad_av = METRICAS_AV_MAP[av_metrica_lbl]
-
-    df_av_f = df_avance_raw.copy()
-    if av_cult_sel:
-        df_av_f = df_av_f[df_av_f["cultivo"].isin(av_cult_sel)]
-    if av_est_sel != "Todos":
-        df_av_f = df_av_f[df_av_f["estado"] == av_est_sel]
-    if av_ciclo_sel:
-        df_av_f = df_av_f[df_av_f["ciclo"].isin(av_ciclo_sel)]
-    if av_mod_sel:
-        df_av_f = df_av_f[df_av_f["modalidad"].isin(av_mod_sel)]
-
-    if df_av_f.empty:
-        st.warning("Sin registros de avance agrícola para los filtros seleccionados.")
+    if df_avance_raw.empty:
+        st.info("ℹ️ Sube `avance_agricola_mensual.parquet` al bucket `agro-datos` en Supabase Storage para activar este módulo.")
     else:
-        df_av_calc = calcular_avance_mensual_real(df_av_f)
+        MESES_AV = {
+            1: "Ene", 2: "Feb", 3: "Mar", 4: "Abr", 5: "May", 6: "Jun",
+            7: "Jul", 8: "Ago", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dic",
+        }
+        METRICAS_AV_MAP = {
+            "Superficie sembrada (ha)": ("sembrada", "sembrada_mes_real", "ha"),
+            "Superficie cosechada (ha)": ("cosechada", "cosechada_mes_real", "ha"),
+            "Superficie siniestrada (ha)": ("siniestrada", "siniestrada_mes_real", "ha"),
+            "Producción (ton)": ("produccion", "produccion_mes_real", "ton"),
+        }
 
-        # Selector de calendario: Año Agrícola (18 meses) vs Año Ordinario (12 meses)
-        tipo_calendario_av = st.radio(
-            "🗓️ Tipo de calendario",
-            [
-                "🌾 Año Agrícola (18 meses: Oct t-1 → Mar t+1)",
-                "📆 Año Ordinario (12 meses: Ene → Dic)",
-            ],
-            horizontal=True,
-            key="av_tipo_calendario",
-        )
-        es_agricola = tipo_calendario_av.startswith("🌾")
-        col_anio_av = "anio_agricola" if es_agricola else "anio_reporte"
-        etiqueta_anio_av = "Año Agrícola" if es_agricola else "Año Ordinario"
+        av_f1, av_f2, av_f3, av_f4, av_f5 = st.columns([1.3, 1.0, 1.0, 1.0, 1.1])
+        with av_f1:
+            cults_av = sorted(df_avance_raw["cultivo"].dropna().astype(str).unique().tolist())
+            def_cult_av = ["Maíz grano"] if "Maíz grano" in cults_av else cults_av[:1]
+            av_cult_sel = st.multiselect("🌾 Cultivo(s)", cults_av, default=def_cult_av, key="av_cult")
+        with av_f2:
+            ests_av = ["Todos"] + sorted(df_avance_raw["estado"].dropna().astype(str).unique().tolist())
+            av_est_sel = st.selectbox("📍 Estado", ests_av, key="av_est")
+        with av_f3:
+            ciclos_av = sorted(df_avance_raw["ciclo"].dropna().astype(str).unique().tolist())
+            av_ciclo_sel = st.multiselect("🌤️ Ciclo", ciclos_av, default=[], key="av_ciclo")
+        with av_f4:
+            mods_av = sorted(df_avance_raw["modalidad"].dropna().astype(str).unique().tolist())
+            av_mod_sel = st.multiselect("💧 Modalidad", mods_av, default=[], key="av_mod")
+        with av_f5:
+            av_metrica_lbl = st.selectbox("📊 Variable", list(METRICAS_AV_MAP.keys()), key="av_metrica")
 
-        anios_av_disp = sorted(df_av_calc[col_anio_av].dropna().unique().astype(int).tolist())
+        col_acum, col_real, unidad_av = METRICAS_AV_MAP[av_metrica_lbl]
 
-        # Selector de modo: Mensual Real vs Acumulado
-        av_m1, av_m2, av_m3, av_m4 = st.columns([1.6, 1.0, 1.0, 1.1])
-        with av_m1:
-            modo_calculo_av = st.radio(
-                "🧮 Tipo de dato mensual",
-                ["📆 Mensual Real (incremento del mes)", "📈 Acumulado al Mes (dato oficial SIAP)"],
+        df_av_f = df_avance_raw.copy()
+        if av_cult_sel:
+            df_av_f = df_av_f[df_av_f["cultivo"].isin(av_cult_sel)]
+        if av_est_sel != "Todos":
+            df_av_f = df_av_f[df_av_f["estado"] == av_est_sel]
+        if av_ciclo_sel:
+            df_av_f = df_av_f[df_av_f["ciclo"].isin(av_ciclo_sel)]
+        if av_mod_sel:
+            df_av_f = df_av_f[df_av_f["modalidad"].isin(av_mod_sel)]
+
+        if df_av_f.empty:
+            st.warning("Sin registros de avance agrícola para los filtros seleccionados.")
+        else:
+            df_av_calc = calcular_avance_mensual_real(df_av_f)
+
+            # Selector de calendario: Año Agrícola (18 meses) vs Año Ordinario (12 meses)
+            tipo_calendario_av = st.radio(
+                "🗓️ Tipo de calendario",
+                [
+                    "🌾 Año Agrícola (18 meses: Oct t-1 → Mar t+1)",
+                    "📆 Año Ordinario (12 meses: Ene → Dic)",
+                ],
                 horizontal=True,
-                key="av_modo_calculo",
+                key="av_tipo_calendario",
             )
-        with av_m2:
-            tipo_graf_av = st.selectbox("📊 Tipo de gráfico", ["Líneas", "Barras", "Área"], key="av_tipo_graf")
-        with av_m3:
-            st.write("")
-            mostrar_tend_av = st.checkbox("📉 Tendencia", value=False, key="av_tend")
-        with av_m4:
-            st.write("")
-            activar_sk_av = st.checkbox("🔀 Desglose Sankey", value=False, key="av_sankey_chk")
+            es_agricola = tipo_calendario_av.startswith("🌾")
+            col_anio_av = "anio_agricola" if es_agricola else "anio_reporte"
+            etiqueta_anio_av = "Año Agrícola" if es_agricola else "Año Ordinario"
 
-        col_val_activa = col_real if modo_calculo_av.startswith("📆") else col_acum
+            anios_av_disp = sorted(df_av_calc[col_anio_av].dropna().unique().astype(int).tolist())
 
-        tab_av_ev, tab_av_comp = st.tabs([
-            f"📈 Evolución Temporal con Desglose Sankey ({etiqueta_anio_av})",
-            f"📅 Comparativa Mensual y Acumulado ({etiqueta_anio_av})",
-        ])
-
-        # ---------------------------------------------------------------------
-        # TAB 1: EVOLUCIÓN TEMPORAL CON DESGLOSE SANKEY POR AÑO
-        # ---------------------------------------------------------------------
-        with tab_av_ev:
-            if es_agricola:
-                meses_validos_idx = sorted(
-                    [int(m) for m in df_av_calc["mes_idx_agricola"].dropna().unique() if 1 <= int(m) <= 18]
+            # Selector de modo: Mensual Real vs Acumulado
+            av_m1, av_m2, av_m3, av_m4 = st.columns([1.6, 1.0, 1.0, 1.1])
+            with av_m1:
+                modo_calculo_av = st.radio(
+                    "🧮 Tipo de dato mensual",
+                    ["📆 Mensual Real (incremento del mes)", "📈 Acumulado al Mes (dato oficial SIAP)"],
+                    horizontal=True,
+                    key="av_modo_calculo",
                 )
-                if not meses_validos_idx:
-                    meses_validos_idx = list(range(1, 19))
-                mes_corte_ev = st.selectbox(
-                    "📆 Mes de corte del Año Agrícola (compara todos los años agrícolas al mismo mes)",
-                    options=meses_validos_idx,
-                    index=len(meses_validos_idx) - 1,
-                    format_func=lambda m: f"Mes {m}: {ETIQUETAS_18_MESES.get(m, str(m))}",
-                    key="av_mes_corte_ev_ag",
-                )
-                df_av_corte = df_av_calc[df_av_calc["mes_idx_agricola"] == mes_corte_ev].copy()
-            else:
-                mes_corte_ev = st.selectbox(
-                    "📆 Mes de corte del Año Ordinario (compara todos los años al mismo mes)",
-                    options=list(MESES_AV.keys()),
-                    index=int(df_av_calc["mes"].max()) - 1,
-                    format_func=lambda m: f"Corte a {MESES_AV[m]}",
-                    key="av_mes_corte_ev_ord",
-                )
-                df_av_corte = df_av_calc[df_av_calc["mes"] == mes_corte_ev].copy()
+            with av_m2:
+                tipo_graf_av = st.selectbox("📊 Tipo de gráfico", ["Líneas", "Barras", "Área"], key="av_tipo_graf")
+            with av_m3:
+                st.write("")
+                mostrar_tend_av = st.checkbox("📉 Tendencia", value=False, key="av_tend")
+            with av_m4:
+                st.write("")
+                activar_sk_av = st.checkbox("🔀 Desglose Sankey", value=False, key="av_sankey_chk")
 
-            df_av_anual = (
-                df_av_corte.groupby(col_anio_av, as_index=False)[col_val_activa]
-                .sum()
-                .rename(columns={col_anio_av: "anio"})
-                .sort_values("anio")
-            )
+            col_val_activa = col_real if modo_calculo_av.startswith("📆") else col_acum
 
-            anios_sk_av = []
-            top_est_av = 6
-            top_mun_av = 8
-            if activar_sk_av:
-                sk_a1, sk_a2, sk_a3 = st.columns([1.6, 1.0, 1.0])
-                with sk_a1:
-                    anios_sk_av = st.multiselect(
-                        "📅 Año(s) para brotar Sankey (1 o 2)",
-                        options=anios_av_disp,
-                        default=[anios_av_disp[-1]] if anios_av_disp else [],
-                        max_selections=2,
-                        key="av_anios_sk",
+            tab_av_ev, tab_av_comp = st.tabs([
+                f"📈 Evolución Temporal con Desglose Sankey ({etiqueta_anio_av})",
+                f"📅 Comparativa Mensual y Acumulado ({etiqueta_anio_av})",
+            ])
+
+            # ---------------------------------------------------------------------
+            # TAB 1: EVOLUCIÓN TEMPORAL CON DESGLOSE SANKEY POR AÑO
+            # ---------------------------------------------------------------------
+            with tab_av_ev:
+                if es_agricola:
+                    meses_validos_idx = sorted(
+                        [int(m) for m in df_av_calc["mes_idx_agricola"].dropna().unique() if 1 <= int(m) <= 18]
                     )
-                with sk_a2:
-                    top_est_av = st.slider("🗺️ Estados", 1, 15, 6, 1, key="av_sk_est")
-                with sk_a3:
-                    top_mun_av = st.slider("🏘️ Municipios", 3, 20, 8, 1, key="av_sk_mun")
-
-            tiene_sk_av = activar_sk_av and len(anios_sk_av) > 0
-            y_dom_av = [0.0, 0.36] if tiene_sk_av else [0.0, 1.0]
-
-            fig_av = go.Figure()
-            if tipo_graf_av == "Barras":
-                fig_av.add_trace(
-                    go.Bar(
-                        x=df_av_anual["anio"],
-                        y=df_av_anual[col_val_activa],
-                        name=av_metrica_lbl,
-                        marker=dict(
-                            color=["#facc15" if int(a) in anios_sk_av else "#22c55e" for a in df_av_anual["anio"]],
-                            line=dict(width=1.2, color="#ffffff"),
-                        ),
-                        hovertemplate=etiqueta_anio_av + " %{x}<br>%{y:,.2f} " + unidad_av + "<extra></extra>",
+                    if not meses_validos_idx:
+                        meses_validos_idx = list(range(1, 19))
+                    mes_corte_ev = st.selectbox(
+                        "📆 Mes de corte del Año Agrícola (compara todos los años agrícolas al mismo mes)",
+                        options=meses_validos_idx,
+                        index=len(meses_validos_idx) - 1,
+                        format_func=lambda m: f"Mes {m}: {ETIQUETAS_18_MESES.get(m, str(m))}",
+                        key="av_mes_corte_ev_ag",
                     )
-                )
-            else:
-                fig_av.add_trace(
-                    go.Scatter(
-                        x=df_av_anual["anio"],
-                        y=df_av_anual[col_val_activa],
-                        name=av_metrica_lbl,
-                        mode="lines+markers",
-                        fill="tozeroy" if tipo_graf_av == "Área" else None,
-                        fillcolor="rgba(34, 197, 94, 0.18)" if tipo_graf_av == "Área" else None,
-                        line=dict(width=3, color="#22c55e"),
-                        marker=dict(
-                            size=[12 if int(a) in anios_sk_av else 8 for a in df_av_anual["anio"]],
-                            color=["#ffffff" if int(a) in anios_sk_av else "#22c55e" for a in df_av_anual["anio"]],
-                            line=dict(width=2, color="#22c55e"),
-                        ),
-                        hovertemplate=etiqueta_anio_av + " %{x}<br>%{y:,.2f} " + unidad_av + "<extra></extra>",
+                    df_av_corte = df_av_calc[df_av_calc["mes_idx_agricola"] == mes_corte_ev].copy()
+                else:
+                    mes_corte_ev = st.selectbox(
+                        "📆 Mes de corte del Año Ordinario (compara todos los años al mismo mes)",
+                        options=list(MESES_AV.keys()),
+                        index=int(df_av_calc["mes"].max()) - 1,
+                        format_func=lambda m: f"Corte a {MESES_AV[m]}",
+                        key="av_mes_corte_ev_ord",
                     )
+                    df_av_corte = df_av_calc[df_av_calc["mes"] == mes_corte_ev].copy()
+
+                df_av_anual = (
+                    df_av_corte.groupby(col_anio_av, as_index=False)[col_val_activa]
+                    .sum()
+                    .rename(columns={col_anio_av: "anio"})
+                    .sort_values("anio")
                 )
 
-            if mostrar_tend_av and len(df_av_anual) >= 2:
-                x_n = df_av_anual["anio"].astype(float).values
-                y_n = df_av_anual[col_val_activa].astype(float).values
-                sl, ic = np.polyfit(x_n, y_n, 1)
-                fig_av.add_trace(
-                    go.Scatter(
-                        x=df_av_anual["anio"],
-                        y=sl * x_n + ic,
-                        name="Tendencia",
-                        mode="lines",
-                        line=dict(color="#ef4444", width=2.2, dash="dash"),
-                    )
-                )
+                anios_sk_av = []
+                top_est_av = 6
+                top_mun_av = 8
+                if activar_sk_av:
+                    sk_a1, sk_a2, sk_a3 = st.columns([1.6, 1.0, 1.0])
+                    with sk_a1:
+                        anios_sk_av = st.multiselect(
+                            "📅 Año(s) para brotar Sankey (1 o 2)",
+                            options=anios_av_disp,
+                            default=[anios_av_disp[-1]] if anios_av_disp else [],
+                            max_selections=2,
+                            key="av_anios_sk",
+                        )
+                    with sk_a2:
+                        top_est_av = st.slider("🗺️ Estados", 1, 15, 6, 1, key="av_sk_est")
+                    with sk_a3:
+                        top_mun_av = st.slider("🏘️ Municipios", 3, 20, 8, 1, key="av_sk_mun")
 
-            # Desglose Sankey vertical por año seleccionado
-            if tiene_sk_av and not df_av_anual.empty:
-                x_min_a = float(df_av_anual["anio"].min()) - 0.65
-                x_max_a = float(df_av_anual["anio"].max()) + 0.65
-                half_w_a = 0.14 if len(anios_sk_av) == 2 else 0.18
+                tiene_sk_av = activar_sk_av and len(anios_sk_av) > 0
+                y_dom_av = [0.0, 0.36] if tiene_sk_av else [0.0, 1.0]
 
-                for yr_s in sorted(anios_sk_av):
-                    df_ya = df_av_corte[(df_av_corte[col_anio_av] == yr_s) & (df_av_corte[col_val_activa] > 0)].copy()
-                    if df_ya.empty:
-                        continue
-                    top_e_a = df_ya.groupby("estado")[col_val_activa].sum().nlargest(top_est_av).index
-                    df_ya = df_ya[df_ya["estado"].isin(top_e_a)].copy()
-                    top_m_a = df_ya.groupby(["estado", "municipio"])[col_val_activa].sum().nlargest(top_mun_av).index
-                    df_ya = df_ya[df_ya.set_index(["estado", "municipio"]).index.isin(top_m_a)].copy()
-
-                    df_ya["n_c"] = "C|" + df_ya["cultivo"].astype(str)
-                    df_ya["n_e"] = "E|" + df_ya["estado"].astype(str)
-                    df_ya["n_m"] = "M|" + df_ya["municipio"].astype(str)
-
-                    lks_a = pd.concat([
-                        df_ya.groupby(["n_m", "n_e"], as_index=False)[col_val_activa].sum().rename(columns={"n_m": "src", "n_e": "tgt", col_val_activa: "val"}),
-                        df_ya.groupby(["n_e", "n_c"], as_index=False)[col_val_activa].sum().rename(columns={"n_e": "src", "n_c": "tgt", col_val_activa: "val"}),
-                    ], ignore_index=True)
-                    lks_a = lks_a[lks_a["val"] > 0]
-                    if lks_a.empty:
-                        continue
-
-                    nodos_a = list(dict.fromkeys(lks_a["src"].tolist() + lks_a["tgt"].tolist()))
-                    idx_a = {n: i for i, n in enumerate(nodos_a)}
-                    cnt_a = {"C": 0, "E": 0, "M": 0}
-                    lbl_a, col_a, cmap_a = [], [], {}
-                    for n in nodos_a:
-                        pf, et = n.split("|", 1)
-                        pal = PALETAS_SANKEY.get(pf, ["#64748b"])
-                        hx = pal[cnt_a[pf] % len(pal)]
-                        cnt_a[pf] += 1
-                        lbl_a.append(et)
-                        col_a.append(hx)
-                        cmap_a[n] = hx
-
-                    x_norm_a = (float(yr_s) - x_min_a) / max(x_max_a - x_min_a, 1e-6)
-                    x0_a = max(0.01, min(0.99 - 2 * half_w_a, x_norm_a - half_w_a))
-                    x1_a = min(0.99, x0_a + 2 * half_w_a)
-
+                fig_av = go.Figure()
+                if tipo_graf_av == "Barras":
                     fig_av.add_trace(
-                        go.Sankey(
-                            orientation="v",
-                            arrangement="snap",
-                            domain=dict(x=[x0_a, x1_a], y=[0.44, 0.97]),
-                            node=dict(
-                                pad=8, thickness=12, line=dict(color="#0b1325", width=0.6),
-                                label=lbl_a, color=col_a,
-                                hovertemplate=f"{etiqueta_anio_av} {yr_s}<br>" + "%{label}<br>%{value:,.2f} " + unidad_av + "<extra></extra>",
+                        go.Bar(
+                            x=df_av_anual["anio"],
+                            y=df_av_anual[col_val_activa],
+                            name=av_metrica_lbl,
+                            marker=dict(
+                                color=["#facc15" if int(a) in anios_sk_av else "#22c55e" for a in df_av_anual["anio"]],
+                                line=dict(width=1.2, color="#ffffff"),
                             ),
-                            link=dict(
-                                source=[idx_a[s] for s in lks_a["src"]],
-                                target=[idx_a[t] for t in lks_a["tgt"]],
-                                value=lks_a["val"].tolist(),
-                                color=[hex_to_rgba(cmap_a.get(t, "#22c55e"), 0.45) for t in lks_a["tgt"]],
+                            hovertemplate=etiqueta_anio_av + " %{x}<br>%{y:,.2f} " + unidad_av + "<extra></extra>",
+                        )
+                    )
+                else:
+                    fig_av.add_trace(
+                        go.Scatter(
+                            x=df_av_anual["anio"],
+                            y=df_av_anual[col_val_activa],
+                            name=av_metrica_lbl,
+                            mode="lines+markers",
+                            fill="tozeroy" if tipo_graf_av == "Área" else None,
+                            fillcolor="rgba(34, 197, 94, 0.18)" if tipo_graf_av == "Área" else None,
+                            line=dict(width=3, color="#22c55e"),
+                            marker=dict(
+                                size=[12 if int(a) in anios_sk_av else 8 for a in df_av_anual["anio"]],
+                                color=["#ffffff" if int(a) in anios_sk_av else "#22c55e" for a in df_av_anual["anio"]],
+                                line=dict(width=2, color="#22c55e"),
                             ),
+                            hovertemplate=etiqueta_anio_av + " %{x}<br>%{y:,.2f} " + unidad_av + "<extra></extra>",
                         )
                     )
 
-            fig_av.update_layout(
-                template="plotly_dark",
-                plot_bgcolor="#0b1325",
-                paper_bgcolor="#0b1325",
-                font=dict(color="#ffffff", size=11),
-                xaxis=dict(title=etiqueta_anio_av, dtick=1, showgrid=False),
-                yaxis=dict(title=f"<b>{av_metrica_lbl}</b>", domain=y_dom_av, showgrid=False),
-                margin=dict(l=20, r=20, t=30, b=20),
-                height=680 if tiene_sk_av else 440,
-            )
-            st.plotly_chart(fig_av, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_evolucion_sankey")
+                if mostrar_tend_av and len(df_av_anual) >= 2:
+                    x_n = df_av_anual["anio"].astype(float).values
+                    y_n = df_av_anual[col_val_activa].astype(float).values
+                    sl, ic = np.polyfit(x_n, y_n, 1)
+                    fig_av.add_trace(
+                        go.Scatter(
+                            x=df_av_anual["anio"],
+                            y=sl * x_n + ic,
+                            name="Tendencia",
+                            mode="lines",
+                            line=dict(color="#ef4444", width=2.2, dash="dash"),
+                        )
+                    )
 
-        # ---------------------------------------------------------------------
-        # TAB 2: COMPARATIVA MENSUAL REAL VS ACUMULADO
-        # ---------------------------------------------------------------------
-        with tab_av_comp:
-            anios_comp_av = st.multiselect(
-                f"📅 {etiqueta_anio_av}s a comparar",
-                options=anios_av_disp,
-                default=anios_av_disp[-3:] if len(anios_av_disp) >= 3 else anios_av_disp,
-                key="av_anios_comp",
-            )
-            df_av_m = df_av_calc[df_av_calc[col_anio_av].isin(anios_comp_av)].copy()
+                # Desglose Sankey vertical por año seleccionado
+                if tiene_sk_av and not df_av_anual.empty:
+                    x_min_a = float(df_av_anual["anio"].min()) - 0.65
+                    x_max_a = float(df_av_anual["anio"].max()) + 0.65
+                    half_w_a = 0.14 if len(anios_sk_av) == 2 else 0.18
 
-            if df_av_m.empty:
-                st.info(f"Selecciona al menos un {etiqueta_anio_av.lower()}.")
-            else:
-                if es_agricola:
-                    df_av_m = df_av_m[df_av_m["mes_idx_agricola"].between(1, 18)].copy()
-                    col_m_ord = "mes_idx_agricola"
-                    mapa_m_lbl = ETIQUETAS_18_MESES
-                else:
-                    col_m_ord = "mes"
-                    mapa_m_lbl = MESES_AV
+                    for yr_s in sorted(anios_sk_av):
+                        df_ya = df_av_corte[(df_av_corte[col_anio_av] == yr_s) & (df_av_corte[col_val_activa] > 0)].copy()
+                        if df_ya.empty:
+                            continue
+                        top_e_a = df_ya.groupby("estado")[col_val_activa].sum().nlargest(top_est_av).index
+                        df_ya = df_ya[df_ya["estado"].isin(top_e_a)].copy()
+                        top_m_a = df_ya.groupby(["estado", "municipio"])[col_val_activa].sum().nlargest(top_mun_av).index
+                        df_ya = df_ya[df_ya.set_index(["estado", "municipio"]).index.isin(top_m_a)].copy()
 
-                df_m_agg = (
-                    df_av_m.groupby([col_anio_av, col_m_ord], as_index=False)[[col_real, col_acum]]
-                    .sum()
-                    .sort_values([col_anio_av, col_m_ord])
+                        df_ya["n_c"] = "C|" + df_ya["cultivo"].astype(str)
+                        df_ya["n_e"] = "E|" + df_ya["estado"].astype(str)
+                        df_ya["n_m"] = "M|" + df_ya["municipio"].astype(str)
+
+                        lks_a = pd.concat([
+                            df_ya.groupby(["n_m", "n_e"], as_index=False)[col_val_activa].sum().rename(columns={"n_m": "src", "n_e": "tgt", col_val_activa: "val"}),
+                            df_ya.groupby(["n_e", "n_c"], as_index=False)[col_val_activa].sum().rename(columns={"n_e": "src", "n_c": "tgt", col_val_activa: "val"}),
+                        ], ignore_index=True)
+                        lks_a = lks_a[lks_a["val"] > 0]
+                        if lks_a.empty:
+                            continue
+
+                        nodos_a = list(dict.fromkeys(lks_a["src"].tolist() + lks_a["tgt"].tolist()))
+                        idx_a = {n: i for i, n in enumerate(nodos_a)}
+                        cnt_a = {"C": 0, "E": 0, "M": 0}
+                        lbl_a, col_a, cmap_a = [], [], {}
+                        for n in nodos_a:
+                            pf, et = n.split("|", 1)
+                            pal = PALETAS_SANKEY.get(pf, ["#64748b"])
+                            hx = pal[cnt_a[pf] % len(pal)]
+                            cnt_a[pf] += 1
+                            lbl_a.append(et)
+                            col_a.append(hx)
+                            cmap_a[n] = hx
+
+                        x_norm_a = (float(yr_s) - x_min_a) / max(x_max_a - x_min_a, 1e-6)
+                        x0_a = max(0.01, min(0.99 - 2 * half_w_a, x_norm_a - half_w_a))
+                        x1_a = min(0.99, x0_a + 2 * half_w_a)
+
+                        fig_av.add_trace(
+                            go.Sankey(
+                                orientation="v",
+                                arrangement="snap",
+                                domain=dict(x=[x0_a, x1_a], y=[0.44, 0.97]),
+                                node=dict(
+                                    pad=8, thickness=12, line=dict(color="#0b1325", width=0.6),
+                                    label=lbl_a, color=col_a,
+                                    hovertemplate=f"{etiqueta_anio_av} {yr_s}<br>" + "%{label}<br>%{value:,.2f} " + unidad_av + "<extra></extra>",
+                                ),
+                                link=dict(
+                                    source=[idx_a[s] for s in lks_a["src"]],
+                                    target=[idx_a[t] for t in lks_a["tgt"]],
+                                    value=lks_a["val"].tolist(),
+                                    color=[hex_to_rgba(cmap_a.get(t, "#22c55e"), 0.45) for t in lks_a["tgt"]],
+                                ),
+                            )
+                        )
+
+                fig_av.update_layout(
+                    template="plotly_dark",
+                    plot_bgcolor="#0b1325",
+                    paper_bgcolor="#0b1325",
+                    font=dict(color="#ffffff", size=11),
+                    xaxis=dict(title=etiqueta_anio_av, dtick=1, showgrid=False),
+                    yaxis=dict(title=f"<b>{av_metrica_lbl}</b>", domain=y_dom_av, showgrid=False),
+                    margin=dict(l=20, r=20, t=30, b=20),
+                    height=680 if tiene_sk_av else 440,
                 )
-                df_m_agg["mes_nom"] = df_m_agg[col_m_ord].map(mapa_m_lbl)
-                df_m_agg["anio_str"] = df_m_agg[col_anio_av].astype(str)
-                orden_m_graf = [mapa_m_lbl[m] for m in sorted(df_m_agg[col_m_ord].unique())]
+                st.plotly_chart(fig_av, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_evolucion_sankey")
 
-                c_g1, c_g2 = st.columns(2)
-                with c_g1:
-                    st.markdown(f"#### 📆 {av_metrica_lbl} — Mensual Real (incremento del mes)")
-                    fig_mr = px.bar(
-                        df_m_agg, x="mes_nom", y=col_real, color="anio_str", barmode="group",
-                        category_orders={"mes_nom": orden_m_graf},
-                        labels={"mes_nom": "Mes", col_real: f"Real del mes ({unidad_av})", "anio_str": etiqueta_anio_av},
-                    )
-                    fig_mr.update_layout(
-                        template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                        font=dict(color="#ffffff"), margin=dict(l=15, r=15, t=25, b=20), height=400,
-                    )
-                    st.plotly_chart(fig_mr, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mensual_real")
+            # ---------------------------------------------------------------------
+            # TAB 2: COMPARATIVA MENSUAL REAL VS ACUMULADO
+            # ---------------------------------------------------------------------
+            with tab_av_comp:
+                anios_comp_av = st.multiselect(
+                    f"📅 {etiqueta_anio_av}s a comparar",
+                    options=anios_av_disp,
+                    default=anios_av_disp[-3:] if len(anios_av_disp) >= 3 else anios_av_disp,
+                    key="av_anios_comp",
+                )
+                df_av_m = df_av_calc[df_av_calc[col_anio_av].isin(anios_comp_av)].copy()
 
-                with c_g2:
-                    st.markdown(f"#### 📈 {av_metrica_lbl} — Curva Acumulada Oficial")
-                    fig_ac = px.line(
-                        df_m_agg, x="mes_nom", y=col_acum, color="anio_str", markers=True,
-                        category_orders={"mes_nom": orden_m_graf},
-                        labels={"mes_nom": "Mes", col_acum: f"Acumulado ({unidad_av})", "anio_str": etiqueta_anio_av},
+                if df_av_m.empty:
+                    st.info(f"Selecciona al menos un {etiqueta_anio_av.lower()}.")
+                else:
+                    if es_agricola:
+                        df_av_m = df_av_m[df_av_m["mes_idx_agricola"].between(1, 18)].copy()
+                        col_m_ord = "mes_idx_agricola"
+                        mapa_m_lbl = ETIQUETAS_18_MESES
+                    else:
+                        col_m_ord = "mes"
+                        mapa_m_lbl = MESES_AV
+
+                    df_m_agg = (
+                        df_av_m.groupby([col_anio_av, col_m_ord], as_index=False)[[col_real, col_acum]]
+                        .sum()
+                        .sort_values([col_anio_av, col_m_ord])
                     )
-                    fig_ac.update_layout(
-                        template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                        font=dict(color="#ffffff"), hovermode="x unified",
-                        margin=dict(l=15, r=15, t=25, b=20), height=400,
+                    df_m_agg["mes_nom"] = df_m_agg[col_m_ord].map(mapa_m_lbl)
+                    df_m_agg["anio_str"] = df_m_agg[col_anio_av].astype(str)
+                    orden_m_graf = [mapa_m_lbl[m] for m in sorted(df_m_agg[col_m_ord].unique())]
+
+                    c_g1, c_g2 = st.columns(2)
+                    with c_g1:
+                        st.markdown(f"#### 📆 {av_metrica_lbl} — Mensual Real (incremento del mes)")
+                        fig_mr = px.bar(
+                            df_m_agg, x="mes_nom", y=col_real, color="anio_str", barmode="group",
+                            category_orders={"mes_nom": orden_m_graf},
+                            labels={"mes_nom": "Mes", col_real: f"Real del mes ({unidad_av})", "anio_str": etiqueta_anio_av},
+                        )
+                        fig_mr.update_layout(
+                            template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                            font=dict(color="#ffffff"), margin=dict(l=15, r=15, t=25, b=20), height=400,
+                        )
+                        st.plotly_chart(fig_mr, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mensual_real")
+
+                    with c_g2:
+                        st.markdown(f"#### 📈 {av_metrica_lbl} — Curva Acumulada Oficial")
+                        fig_ac = px.line(
+                            df_m_agg, x="mes_nom", y=col_acum, color="anio_str", markers=True,
+                            category_orders={"mes_nom": orden_m_graf},
+                            labels={"mes_nom": "Mes", col_acum: f"Acumulado ({unidad_av})", "anio_str": etiqueta_anio_av},
+                        )
+                        fig_ac.update_layout(
+                            template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                            font=dict(color="#ffffff"), hovermode="x unified",
+                            margin=dict(l=15, r=15, t=25, b=20), height=400,
+                        )
+                        st.plotly_chart(fig_ac, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_acumulado_curva")
+
+                    st.dataframe(
+                        df_m_agg[["mes_nom", col_anio_av, col_real, col_acum]]
+                        .rename(columns={
+                            "mes_nom": "Mes",
+                            col_anio_av: etiqueta_anio_av,
+                            col_real: f"Mensual Real ({unidad_av})",
+                            col_acum: f"Acumulado ({unidad_av})",
+                        })
+                        .style.format({
+                            f"Mensual Real ({unidad_av})": "{:,.2f}",
+                            f"Acumulado ({unidad_av})": "{:,.2f}",
+                        }),
+                        use_container_width=True,
+                        hide_index=True,
                     )
-                    st.plotly_chart(fig_ac, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_acumulado_curva")
+
+with tab_sniim:
+    # =============================================================================
+    # 6. SECCIÓN 3: PRECIOS SNIIM (CONSULTA BAJO DEMANDA + CONTROL DE UNIDAD + HOLT)
+    # =============================================================================
+    st.markdown("---")
+    st.markdown("<h4 style='color: #d4af37 !important;'>3. Precios SNIIM: Pronóstico Amortiguado, Alertas Preventivas y Análisis Multi-Fecha</h4>", unsafe_allow_html=True)
+
+    meta_sniim = cargar_metadata_sniim()
+
+    if not meta_sniim:
+        st.info("ℹ️ Aún no hay datos en la tabla `sniim_precios` de Supabase ni en `sniim_estandarizado.csv`.")
+    else:
+        dias_sin_act = (pd.Timestamp.today().date() - meta_sniim["ultima_fecha"]).days
+        if dias_sin_act <= 4:
+            st.caption(
+                f"🟢 Base SNIIM al día — Última fecha: **{meta_sniim['ultima_fecha']}** "
+                f"(hace {dias_sin_act} día(s)) | **{meta_sniim['total_registros']:,}** registros | **{meta_sniim['total_productos']}** cultivos."
+            )
+        else:
+            st.warning(
+                f"⚠️ Base SNIIM desactualizada — Última fecha registrada: **{meta_sniim['ultima_fecha']}** "
+                f"(hace {dias_sin_act} días). Revisa la ejecución de `actualizar_sniim.py`."
+            )
+
+        p_c1, p_c2, p_c3, p_c4, p_c5 = st.columns([1.4, 1.1, 1.0, 0.85, 0.85])
+        with p_c1:
+            prods_sniim = meta_sniim["productos"]
+            prod_sel_sniim = st.multiselect(
+                "🥕 Cultivo(s) SNIIM",
+                options=prods_sniim,
+                default=[prods_sniim[0]] if prods_sniim else [],
+                key="sniim_prod_sel",
+            )
+        with p_c2:
+            ent_sel_sniim = st.selectbox("📍 Entidad", meta_sniim["entidades"], key="sniim_ent_sel")
+        with p_c3:
+            unidades_disp = cargar_unidades_sniim(tuple(prod_sel_sniim), ent_sel_sniim, meta_sniim["fuente"])
+            opciones_unidad = ["Todas"] + unidades_disp if unidades_disp else ["Todas"]
+            idx_unidad_def = 0
+            for i_u, u_nom in enumerate(opciones_unidad):
+                if u_nom.strip().lower() in ("kilogramo", "kg", "kilo"):
+                    idx_unidad_def = i_u
+                    break
+            if idx_unidad_def == 0 and unidades_disp:
+                idx_unidad_def = 1
+            unidad_sel_sniim = st.selectbox("⚖️ Unidad de medida", opciones_unidad, index=idx_unidad_def, key="sniim_unidad_sel")
+        with p_c4:
+            umbral_caida_pct = st.number_input("🔻 Alerta caída (%)", min_value=5.0, max_value=60.0, value=15.0, step=1.0, key="sniim_umbral_caida")
+        with p_c5:
+            umbral_alza_pct = st.number_input("🔺 Alerta alza (%)", min_value=5.0, max_value=100.0, value=25.0, step=1.0, key="sniim_umbral_alza")
+
+        df_sn = consultar_sniim_filtrado(tuple(prod_sel_sniim), ent_sel_sniim, unidad_sel_sniim, meta_sniim["fuente"])
+
+        if df_sn.empty:
+            st.warning("Sin registros SNIIM para los filtros seleccionados.")
+        else:
+            tab_pron, tab_multi, tab_desc = st.tabs([
+                "📈 Tendencia, Pronóstico y Alertas",
+                "🔀 Análisis Multi-Fecha (Sankey / Gráficas / Cuadro)",
+                "📥 Descarga de Datos",
+            ])
+
+            with tab_pron:
+                serie_completa = (
+                    df_sn.groupby("fecha", as_index=False)["precio_promedio"]
+                    .mean()
+                    .sort_values("fecha")
+                    .reset_index(drop=True)
+                )
+                fecha_min_hist = serie_completa["fecha"].min()
+                fecha_max_hist = serie_completa["fecha"].max()
+                total_dias_disp = max(1, int((fecha_max_hist - fecha_min_hist).days) + 1)
+
+                pr_c1, pr_c2, pr_c3 = st.columns([1.2, 1, 1])
+                with pr_c1:
+                    min_dias_slider = min(7, total_dias_disp)
+                    if total_dias_disp > min_dias_slider:
+                        dias_hist_sel = st.slider(
+                            "📆 Días de histórico a mostrar",
+                            min_value=min_dias_slider,
+                            max_value=total_dias_disp,
+                            value=total_dias_disp,
+                            step=1,
+                            key="sniim_dias_historico",
+                        )
+                    else:
+                        dias_hist_sel = total_dias_disp
+                        st.caption(f"📆 Histórico disponible: {total_dias_disp} día(s)")
+                with pr_c2:
+                    dias_pronostico = st.slider(
+                        "🔮 Horizonte de pronóstico (días futuros)",
+                        3, 30, 10, 1,
+                        key="sniim_dias_pronostico",
+                    )
+                with pr_c3:
+                    ventana_tend = st.slider(
+                        "📐 Ventana de calibración Holt (últimas obs.)",
+                        10, 60, 21, 1,
+                        key="sniim_ventana_tend",
+                    )
+
+                fecha_corte = fecha_max_hist - pd.Timedelta(days=dias_hist_sel - 1)
+                serie_diaria = serie_completa[serie_completa["fecha"] >= fecha_corte].copy().reset_index(drop=True)
+                if serie_diaria.empty:
+                    serie_diaria = serie_completa.copy()
+
+                st.caption(
+                    f"🗓️ Periodo graficado: **{serie_diaria['fecha'].min().strftime('%Y-%m-%d')}** "
+                    f"al **{serie_diaria['fecha'].max().strftime('%Y-%m-%d')}** "
+                    f"({len(serie_diaria)} observaciones)."
+                )
+
+                serie_diaria["media_movil_8"] = serie_diaria["precio_promedio"].rolling(window=8, min_periods=1).mean()
+                media_hist = float(serie_diaria["precio_promedio"].mean())
+                piso_critico = media_hist * (1.0 - umbral_caida_pct / 100.0)
+                techo_critico = media_hist * (1.0 + umbral_alza_pct / 100.0)
+
+                ventana_t = serie_diaria.tail(min(ventana_tend, len(serie_diaria))).copy()
+                y_t = ventana_t["precio_promedio"].astype(float).values
+                precio_actual = float(y_t[-1])
+
+                y_fut, banda_sup, banda_inf, pendiente = pronosticar_holt_amortiguado(y_t, dias_pronostico)
+                ultima_fecha = serie_diaria["fecha"].max()
+                fechas_fut = pd.date_range(start=ultima_fecha + pd.Timedelta(days=1), periods=dias_pronostico, freq="D")
+                precio_pron_final = float(y_fut[-1]) if len(y_fut) > 0 else precio_actual
+
+                k1, k2, k3, k4 = st.columns(4)
+                k1.metric(f"Precio actual ({unidad_sel_sniim})", f"${precio_actual:,.2f}")
+                k2.metric("Media histórica", f"${media_hist:,.2f}", f"{((precio_actual - media_hist) / media_hist * 100):+.1f}%" if media_hist else None)
+                k3.metric(f"Pronóstico Holt (+{dias_pronostico} días)", f"${precio_pron_final:,.2f}", f"{(precio_pron_final - precio_actual):+.2f}")
+                k4.metric("Tendencia amortiguada", f"{pendiente:+.2f} $/día")
+
+                # Cruce SIACON + SNIIM con alto contraste
+                if pmr_siacon_referencia and ("kilo" in unidad_sel_sniim.lower() or "kg" in unidad_sel_sniim.lower()):
+                    pmr_kg = pmr_siacon_referencia["pmr_kg"]
+                    brecha_abs = precio_actual - pmr_kg
+                    brecha_pct = (brecha_abs / pmr_kg * 100.0) if pmr_kg > 0 else 0.0
+                    st.markdown(
+                        f"""
+                        <div class="cruce-siacon-box">
+                            🔄 <strong>Cruce SIACON vs. SNIIM (Margen de comercialización):</strong>
+                            PMR productor ({pmr_siacon_referencia['anio']}): <strong>${pmr_kg:,.2f}/kg</strong> vs.
+                            Mayoreo SNIIM actual: <strong>${precio_actual:,.2f}/kg</strong>
+                            → Brecha: <strong>${brecha_abs:+,.2f}/kg ({brecha_pct:+.1f}%)</strong>.
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                # Semáforo de alertas con alto contraste
+                if precio_actual <= piso_critico:
+                    st.markdown(
+                        f"""
+                        <div class="alerta-critica-box">
+                            🟠 <strong>ALERTA CRÍTICA (PRECIO BAJO):</strong> El precio actual
+                            (<strong>${precio_actual:,.2f}</strong>) perforó el piso crítico
+                            (<strong>${piso_critico:,.2f}</strong>, -{umbral_caida_pct:.0f}% vs media).
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                elif precio_actual >= techo_critico:
+                    st.markdown(
+                        f"""
+                        <div class="alerta-critica-box">
+                            🟠 <strong>ALERTA CRÍTICA (PRECIO ALTO):</strong> El precio actual
+                            (<strong>${precio_actual:,.2f}</strong>) superó el techo crítico
+                            (<strong>${techo_critico:,.2f}</strong>, +{umbral_alza_pct:.0f}% vs media).
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                elif pendiente < 0 and precio_pron_final <= piso_critico:
+                    st.markdown(
+                        f"""
+                        <div class="alerta-preventiva-box">
+                            🟡 <strong>ALERTA PREVENTIVA (CAÍDA PROYECTADA):</strong> El modelo Holt proyecta alcanzar
+                            <strong>${precio_pron_final:,.2f}</strong> en {dias_pronostico} días
+                            (por debajo del piso de <strong>${piso_critico:,.2f}</strong>).
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                elif pendiente > 0 and precio_pron_final >= techo_critico:
+                    st.markdown(
+                        f"""
+                        <div class="alerta-preventiva-box">
+                            🟡 <strong>ALERTA PREVENTIVA (ALZA PROYECTADA):</strong> El modelo Holt proyecta alcanzar
+                            <strong>${precio_pron_final:,.2f}</strong> en {dias_pronostico} días
+                            (por encima del techo de <strong>${techo_critico:,.2f}</strong>).
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.markdown(
+                        f"""
+                        <div class="alerta-estable-box">
+                            🟢 <strong>COMERCIALIZACIÓN ESTABLE:</strong> El pronóstico a {dias_pronostico} días
+                            (<strong>${precio_pron_final:,.2f}</strong>) se mantiene dentro del rango normal
+                            (<strong>${piso_critico:,.2f} – ${techo_critico:,.2f}</strong>).
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                fig_precio = go.Figure()
+                fig_precio.add_trace(go.Scatter(x=serie_diaria["fecha"], y=serie_diaria["precio_promedio"], name="Precio promedio histórico", mode="lines", line=dict(color="#38bdf8", width=2)))
+                fig_precio.add_trace(go.Scatter(x=serie_diaria["fecha"], y=serie_diaria["media_movil_8"], name="Promedio móvil (8 obs.)", mode="lines", line=dict(color="#d4af37", width=2.5)))
+                if len(fechas_fut) > 0:
+                    fig_precio.add_trace(go.Scatter(x=list(fechas_fut) + list(fechas_fut[::-1]), y=list(banda_sup) + list(banda_inf[::-1]), fill="toself", fillcolor="rgba(249, 115, 22, 0.18)", line=dict(color="rgba(255,255,255,0)"), name="Rango estimado (80%)", hoverinfo="skip"))
+                    fig_precio.add_trace(go.Scatter(x=[serie_diaria["fecha"].iloc[-1]] + list(fechas_fut), y=[precio_actual] + list(y_fut), name=f"Pronóstico Holt ({dias_pronostico} días)", mode="lines+markers", line=dict(color="#f97316", width=2.8, dash="dash"), marker=dict(size=6, color="#f97316")))
+
+                fig_precio.add_hline(y=media_hist, line_dash="dot", line_color="#22c55e", annotation_text=f"Media: ${media_hist:,.2f}", annotation_font_color="#22c55e")
+                fig_precio.add_hline(y=piso_critico, line_dash="dash", line_color="#ef4444", annotation_text=f"Piso crítico: ${piso_critico:,.2f}", annotation_font_color="#ef4444")
+                fig_precio.add_hline(y=techo_critico, line_dash="dash", line_color="#f59e0b", annotation_text=f"Techo crítico: ${techo_critico:,.2f}", annotation_font_color="#f59e0b")
+
+                fig_precio.update_layout(
+                    template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325", font=dict(color="#ffffff"), hovermode="x unified",
+                    xaxis=dict(title="Fecha", showgrid=False, tickfont=dict(color="#ffffff")),
+                    yaxis=dict(title=f"Precio ($ / {unidad_sel_sniim})", showgrid=False, tickfont=dict(color="#ffffff")),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                    margin=dict(l=20, r=20, t=35, b=20), height=440,
+                )
+                st.plotly_chart(fig_precio, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_linea_precios")
+
+                df_pron_export = pd.DataFrame({
+                    "fecha": fechas_fut.strftime("%Y-%m-%d"),
+                    "unidad": unidad_sel_sniim,
+                    "precio_pronosticado": np.round(y_fut, 2),
+                    "limite_inferior": np.round(banda_inf, 2),
+                    "limite_superior": np.round(banda_sup, 2),
+                })
+
+            with tab_multi:
+                fechas_disp_sn = sorted(df_sn["fecha"].dt.strftime("%Y-%m-%d").unique().tolist(), reverse=True)
+                m_c1, m_c2, m_c3 = st.columns([1.6, 1.6, 1.2])
+                with m_c1:
+                    fechas_sel_sn = st.multiselect("📅 Selecciona una o varias fechas", options=fechas_disp_sn, default=fechas_disp_sn[:2] if len(fechas_disp_sn) >= 2 else fechas_disp_sn[:1], key="sniim_fechas_sankey")
+                with m_c2:
+                    tipo_vista_sn = st.selectbox("👁️ Tipo de visualización", ["🔀 Diagrama Sankey", "📊 Barras Comparativas por Central", "📦 Distribución de Precios (Boxplot)", "📋 Cuadro / Tabla Detallada"], key="sniim_tipo_vista")
+                with m_c3:
+                    top_n_sn_sk = st.slider("🏆 Máx. nodos por nivel", 3, 25, 10, 1, key="sniim_top_n_sk")
+
+                df_sk_sn = df_sn[df_sn["fecha"].dt.strftime("%Y-%m-%d").isin(fechas_sel_sn)].copy() if fechas_sel_sn else pd.DataFrame()
+                if df_sk_sn.empty:
+                    st.info("Selecciona al menos una fecha con datos disponibles.")
+                else:
+                    df_sk_sn["fecha_str"] = df_sk_sn["fecha"].dt.strftime("%Y-%m-%d")
+                    with st.expander("🎯 Filtrar nodos específicos por variable (Central de abasto, Entidad, Cultivo)", expanded=False):
+                        nf_c1, nf_c2, nf_c3 = st.columns(3)
+                        with nf_c1:
+                            sel_centrales_nodos = st.multiselect("🏪 Central(es) de abasto", options=sorted(df_sk_sn["central_abasto"].dropna().unique().tolist()), default=[], key="sniim_nodos_central")
+                        with nf_c2:
+                            sel_entidades_nodos = st.multiselect("📍 Entidad(es) de origen", options=sorted(df_sk_sn["entidad"].dropna().unique().tolist()), default=[], key="sniim_nodos_entidad")
+                        with nf_c3:
+                            sel_cultivos_nodos = st.multiselect("🥕 Cultivo(s)", options=sorted(df_sk_sn["producto"].dropna().unique().tolist()), default=[], key="sniim_nodos_cultivo")
+
+                    if sel_centrales_nodos:
+                        df_sk_sn = df_sk_sn[df_sk_sn["central_abasto"].isin(sel_centrales_nodos)].copy()
+                    if sel_entidades_nodos:
+                        df_sk_sn = df_sk_sn[df_sk_sn["entidad"].isin(sel_entidades_nodos)].copy()
+                    if sel_cultivos_nodos:
+                        df_sk_sn = df_sk_sn[df_sk_sn["producto"].isin(sel_cultivos_nodos)].copy()
+
+                    if df_sk_sn.empty:
+                        st.warning("No hay registros que coincidan con los nodos seleccionados.")
+                    else:
+                        prom_sel = float(df_sk_sn["precio_promedio"].mean())
+                        s1, s2, s3, s4 = st.columns(4)
+                        s1.metric("💲 Promedio general (selección)", f"${prom_sel:,.2f}")
+                        s2.metric("⬇️ Precio mínimo", f"${float(df_sk_sn['precio_promedio'].min()):,.2f}")
+                        s3.metric("⬆️ Precio máximo", f"${float(df_sk_sn['precio_promedio'].max()):,.2f}")
+                        s4.metric("🏷️ Precios distintos", f"{int(df_sk_sn['precio_promedio'].round(2).nunique())}")
+
+                        if tipo_vista_sn == "🔀 Diagrama Sankey":
+                            if unidad_sel_sniim == "Todas" and df_sk_sn["unidad"].nunique() > 1:
+                                unidades_mezcladas = ", ".join(sorted(df_sk_sn["unidad"].dropna().unique().tolist()))
+                                st.markdown(
+                                    f"""
+                                    <div class="alerta-preventiva-box">
+                                        ⚠️ <strong>Unidades mezcladas en la vista actual:</strong> Se están promediando precios de distintas presentaciones
+                                        (<em>{unidades_mezcladas}</em>). Selecciona una presentación específica en <strong>⚖️ Unidad de medida</strong>
+                                        para evitar mezclar precios por kilogramo con cajas o bultos.
+                                    </div>
+                                    """,
+                                    unsafe_allow_html=True,
+                                )
+
+                            VARS_COMBINABLES = [
+                                ("central_abasto", "Central de abasto"),
+                                ("precio_entidad", "Precio por entidad"),
+                                ("precio_central", "Precio por central de abasto"),
+                            ]
+                            FLUJOS_SNIIM = {}
+                            for k_perm in (3, 2, 1):
+                                for perm in itertools.permutations(VARS_COMBINABLES, k_perm):
+                                    etiqueta = f"{k_perm + 2} vars: Fecha → Precio promedio → " + " → ".join(p[1] for p in perm)
+                                    FLUJOS_SNIIM[etiqueta] = ["fecha_str", "precio_prom_fecha"] + [p[0] for p in perm]
+
+                            sk_o1, sk_o2 = st.columns([2.6, 1.1])
+                            with sk_o1:
+                                orden_sniim_sk = st.selectbox("🔄 Orden del flujo Sankey", options=list(FLUJOS_SNIIM.keys()), key="sniim_orden_sankey")
+                            with sk_o2:
+                                st.write("")
+                                mostrar_nodo_prom = st.checkbox("➕ Mantener nodo de Promedio final", value=True, key="sniim_mostrar_nodo_prom")
+
+                            df_sk_plot = df_sk_sn.copy()
+                            niveles_base = list(FLUJOS_SNIIM[orden_sniim_sk])
+
+                            # 1. Aplicar filtro Top N antes de calcular etiquetas de promedio para mantener congruencia
+                            if "central_abasto" in niveles_base and not sel_centrales_nodos:
+                                top_cent_sk = (
+                                    df_sk_plot.groupby("central_abasto", as_index=False)["precio_promedio"]
+                                    .mean()
+                                    .sort_values("precio_promedio", ascending=False)
+                                    .head(top_n_sn_sk)
+                                )
+                                df_sk_plot = df_sk_plot[df_sk_plot["central_abasto"].isin(set(top_cent_sk["central_abasto"]))].copy()
+
+                            if "precio_entidad" in niveles_base and not sel_entidades_nodos:
+                                top_ent_sk = (
+                                    df_sk_plot.groupby("entidad", as_index=False)["precio_promedio"]
+                                    .mean()
+                                    .sort_values("precio_promedio", ascending=False)
+                                    .head(top_n_sn_sk)
+                                )
+                                df_sk_plot = df_sk_plot[df_sk_plot["entidad"].isin(set(top_ent_sk["entidad"]))].copy()
+
+                            # 2. Calcular promedios sobre el conjunto ya filtrado
+                            prom_plot_global = float(df_sk_plot["precio_promedio"].mean())
+                            df_sk_plot["precio_prom_fecha"] = (
+                                df_sk_plot.groupby("fecha_str")["precio_promedio"]
+                                .transform("mean")
+                                .map(lambda v: f"Prom. ${v:,.2f}")
+                            )
+                            prom_ent = df_sk_plot.groupby(["fecha_str", "entidad"])["precio_promedio"].transform("mean")
+                            df_sk_plot["precio_entidad"] = (
+                                df_sk_plot["entidad"].astype(str) + " ($" + prom_ent.map(lambda v: f"{v:,.2f}") + ")"
+                            )
+                            df_sk_plot["precio_central"] = df_sk_plot["precio_promedio"].map(lambda v: f"${v:,.2f}")
+                            df_sk_plot["nodo_promedio"] = f"Promedio final: ${prom_plot_global:,.2f}"
+
+                            niveles_sn = niveles_base + (["nodo_promedio"] if mostrar_nodo_prom else [])
+                            if "precio_central" in niveles_sn:
+                                top_pc = (
+                                    df_sk_plot.groupby("precio_central", as_index=False)["precio_promedio"]
+                                    .mean()
+                                    .sort_values("precio_promedio", ascending=False)
+                                    .head(top_n_sn_sk)
+                                )
+                                df_sk_plot = df_sk_plot[df_sk_plot["precio_central"].isin(set(top_pc["precio_central"]))].copy()
+
+                            pref_map_sn = {
+                                "fecha_str": "F",
+                                "precio_prom_fecha": "PM",
+                                "central_abasto": "M",
+                                "precio_entidad": "PE",
+                                "precio_central": "PC",
+                                "nodo_promedio": "PF",
+                            }
+                            nombres_nivel_sn = {
+                                "F": "Fecha",
+                                "PM": "Precio promedio",
+                                "M": "Central de abasto",
+                                "PE": "Precio por entidad",
+                                "PC": "Precio por central",
+                                "PF": "Promedio final",
+                            }
+
+                            # 3. Calcular promedio, mínimo, máximo y conteo real por cada nodo
+                            stats_nodo_sn: dict[str, dict] = {}
+                            for c_n in niveles_sn:
+                                col_nodo = f"n_{c_n}"
+                                df_sk_plot[col_nodo] = f"{pref_map_sn[c_n]}|" + df_sk_plot[c_n].astype(str)
+                                grp_n = df_sk_plot.groupby(col_nodo)["precio_promedio"].agg(["mean", "min", "max", "count"])
+                                for k_nodo, r_st in grp_n.iterrows():
+                                    stats_nodo_sn[k_nodo] = {
+                                        "mean": float(r_st["mean"]),
+                                        "min": float(r_st["min"]),
+                                        "max": float(r_st["max"]),
+                                        "count": int(r_st["count"]),
+                                    }
+
+                            links_sn = pd.concat(
+                                [
+                                    df_sk_plot.groupby([f"n_{niveles_sn[i]}", f"n_{niveles_sn[i + 1]}"], as_index=False)["precio_promedio"]
+                                    .mean()
+                                    .rename(columns={f"n_{niveles_sn[i]}": "src", f"n_{niveles_sn[i + 1]}": "tgt", "precio_promedio": "val"})
+                                    for i in range(len(niveles_sn) - 1)
+                                ],
+                                ignore_index=True,
+                            )
+                            links_sn = links_sn[links_sn["val"] > 0]
+
+                            if not links_sn.empty:
+                                nodos_sn = list(dict.fromkeys(links_sn["src"].tolist() + links_sn["tgt"].tolist()))
+                                idx_sn = {n: i for i, n in enumerate(nodos_sn)}
+                                pal_sn = {
+                                    "F": ["#f59e0b", "#fb923c", "#eab308", "#fbbf24"],
+                                    "PM": ["#22c55e", "#10b981", "#84cc16", "#34d399"],
+                                    "M": PALETAS_SANKEY["M"],
+                                    "PE": PALETAS_SANKEY["E"],
+                                    "PC": ["#38bdf8", "#0ea5e9", "#22d3ee", "#818cf8", "#a78bfa"],
+                                    "PF": ["#4ade80"],
+                                }
+                                cnt_sn = {k: 0 for k in pal_sn}
+                                lbl_sn_hover, col_sn, cmap_sn = [], [], {}
+                                for n in nodos_sn:
+                                    p_n, e_n = n.split("|", 1)
+                                    hx = pal_sn[p_n][cnt_sn[p_n] % len(pal_sn[p_n])]
+                                    cnt_sn[p_n] += 1
+                                    st_n = stats_nodo_sn.get(n, {"mean": 0.0, "min": 0.0, "max": 0.0, "count": 0})
+                                    if p_n == "M":
+                                        hover_txt = (
+                                            f"<b>{e_n}</b><br>"
+                                            f"Precio promedio: <b>${st_n['mean']:,.2f}</b><br>"
+                                            f"Rango: ${st_n['min']:,.2f} – ${st_n['max']:,.2f} ({st_n['count']} reg.)"
+                                        )
+                                    else:
+                                        hover_txt = (
+                                            f"<b>{e_n}</b><br>"
+                                            f"Promedio del grupo: <b>${st_n['mean']:,.2f}</b> ({st_n['count']} reg.)"
+                                        )
+                                    lbl_sn_hover.append(hover_txt)
+                                    col_sn.append(hx)
+                                    cmap_sn[n] = hx
+
+                                prefijos_ord_sn = [pref_map_sn[c_n] for c_n in niveles_sn]
+                                n_cols_sn = len(prefijos_ord_sn)
+                                tot_src_sn = links_sn.groupby("src")["val"].sum().to_dict()
+                                tot_tgt_sn = links_sn.groupby("tgt")["val"].sum().to_dict()
+                                val_nodo_sn = {n: max(tot_src_sn.get(n, 0.0), tot_tgt_sn.get(n, 0.0)) for n in nodos_sn}
+
+                                nodos_por_col_sn = {p: [] for p in prefijos_ord_sn}
+                                for n in nodos_sn:
+                                    p_n = n.split("|", 1)[0]
+                                    if p_n in nodos_por_col_sn:
+                                        nodos_por_col_sn[p_n].append(n)
+                                for p_n in nodos_por_col_sn:
+                                    nodos_por_col_sn[p_n].sort(key=lambda x: val_nodo_sn.get(x, 0.0), reverse=True)
+
+                                x_cols_rel = (
+                                    ([0.001, 0.14] + [0.14 + (0.859 * (i / (n_cols_sn - 2))) for i in range(1, n_cols_sn - 1)])
+                                    if n_cols_sn >= 3
+                                    else [0.001, 0.999]
+                                )
+                                x_cols_rel[-1] = 0.999
+
+                                x_dom_0, x_dom_1, y_dom_0, y_dom_1 = 0.14, 0.84, 0.03, 0.91
+                                node_x_sn, node_y_sn, node_labels_sn_plot, anotaciones_sn = [], [], [], []
+                                for col_i, pref_col in enumerate(prefijos_ord_sn):
+                                    anotaciones_sn.append(
+                                        dict(
+                                            x=x_dom_0 + x_cols_rel[col_i] * (x_dom_1 - x_dom_0),
+                                            y=0.97,
+                                            xref="paper",
+                                            yref="paper",
+                                            text=f"<b>{nombres_nivel_sn.get(pref_col, '')}</b>",
+                                            showarrow=False,
+                                            xanchor="center",
+                                            font=dict(color="#d4af37", size=12),
+                                        )
+                                    )
+
+                                def _acortar(txt: str, max_len: int = 24) -> str:
+                                    return txt if len(txt) <= max_len else txt[: max_len - 1] + "…"
+
+                                for n in nodos_sn:
+                                    pref_n, etiq_n = n.split("|", 1)
+                                    col_i = prefijos_ord_sn.index(pref_n)
+                                    lista_col = nodos_por_col_sn[pref_n]
+                                    pos_i, n_en_col = lista_col.index(n), len(lista_col)
+                                    x_rel = x_cols_rel[col_i]
+                                    y_rel = (
+                                        (0.5 if n_en_col == 1 else (0.38 + 0.24 * (pos_i / (n_en_col - 1))))
+                                        if col_i == 0
+                                        else (0.5 if n_en_col == 1 else (0.02 + 0.96 * (pos_i / (n_en_col - 1))))
+                                    )
+                                    node_x_sn.append(x_rel)
+                                    node_y_sn.append(y_rel)
+                                    y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
+
+                                    if pref_n == "M":
+                                        prom_m = stats_nodo_sn.get(n, {}).get("mean", 0.0)
+                                        etiq_mostrar = f"{_acortar(etiq_n, 18)} (${prom_m:,.2f})"
+                                    else:
+                                        etiq_mostrar = etiq_n
+
+                                    if col_i == 0:
+                                        node_labels_sn_plot.append("")
+                                        anotaciones_sn.append(
+                                            dict(
+                                                x=x_dom_0 - 0.012,
+                                                y=y_paper,
+                                                xref="paper",
+                                                yref="paper",
+                                                text=f"<b>{etiq_n}</b>",
+                                                showarrow=False,
+                                                xanchor="right",
+                                                yanchor="middle",
+                                                bgcolor="rgba(11, 19, 37, 0.85)",
+                                                borderpad=3,
+                                                font=dict(color="#fde68a", size=11),
+                                            )
+                                        )
+                                    elif col_i == n_cols_sn - 1:
+                                        node_labels_sn_plot.append("")
+                                        anotaciones_sn.append(
+                                            dict(
+                                                x=x_dom_1 + 0.012,
+                                                y=y_paper,
+                                                xref="paper",
+                                                yref="paper",
+                                                text=_acortar(etiq_mostrar, 28),
+                                                showarrow=False,
+                                                xanchor="left",
+                                                yanchor="middle",
+                                                bgcolor="rgba(11, 19, 37, 0.85)",
+                                                borderpad=3,
+                                                font=dict(color="#ffffff", size=11),
+                                            )
+                                        )
+                                    else:
+                                        node_labels_sn_plot.append(_acortar(etiq_mostrar, 26))
+
+                                alto_dinamico = max(560, min(880, max((len(v) for v in nodos_por_col_sn.values()), default=6) * 36))
+                                fig_sn_sk = go.Figure(
+                                    data=[
+                                        go.Sankey(
+                                            arrangement="freeform",
+                                            domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
+                                            textfont=dict(color="#ffffff", size=12, family="Arial, sans-serif"),
+                                            node=dict(
+                                                pad=20,
+                                                thickness=16,
+                                                line=dict(color="#0b1325", width=1.0),
+                                                label=node_labels_sn_plot,
+                                                x=node_x_sn,
+                                                y=node_y_sn,
+                                                color=col_sn,
+                                                customdata=lbl_sn_hover,
+                                                hovertemplate="%{customdata}<extra></extra>",
+                                            ),
+                                            link=dict(
+                                                source=[idx_sn[s] for s in links_sn["src"]],
+                                                target=[idx_sn[t] for t in links_sn["tgt"]],
+                                                value=links_sn["val"].tolist(),
+                                                color=[hex_to_rgba(cmap_sn.get(s, "#94a3b8"), 0.28) for s in links_sn["src"]],
+                                                hovertemplate="Tramo promedio: <b>$%{value:,.2f}</b><extra></extra>",
+                                            ),
+                                        )
+                                    ]
+                                )
+                                fig_sn_sk.update_layout(
+                                    title=dict(text=f"Sankey SNIIM ({unidad_sel_sniim}) — {orden_sniim_sk}", font=dict(color="#ffffff", size=15)),
+                                    font=dict(color="#ffffff", size=12),
+                                    paper_bgcolor="#0b1325",
+                                    plot_bgcolor="#0b1325",
+                                    annotations=anotaciones_sn,
+                                    uirevision=f"sniim_sk_{orden_sniim_sk}_{mostrar_nodo_prom}_{'_'.join(fechas_sel_sn)}",
+                                    margin=dict(l=15, r=15, t=55, b=15),
+                                    height=alto_dinamico,
+                                )
+                                st.plotly_chart(fig_sn_sk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_sankey_multifecha")
+
+                        elif tipo_vista_sn == "📊 Barras Comparativas por Central":
+                            df_bar_sn = df_sk_sn.groupby(["central_abasto", "fecha_str"], as_index=False)["precio_promedio"].mean().sort_values("precio_promedio", ascending=False)
+                            top_cent = df_bar_sn.groupby("central_abasto")["precio_promedio"].mean().nlargest(top_n_sn_sk).index
+                            df_bar_sn = df_bar_sn[df_bar_sn["central_abasto"].isin(top_cent)]
+                            fig_b_sn = px.bar(df_bar_sn, x="precio_promedio", y="central_abasto", color="fecha_str", barmode="group", orientation="h", text_auto=".2f", labels={"precio_promedio": f"Precio ($/{unidad_sel_sniim})", "central_abasto": "Central de abasto", "fecha_str": "Fecha"})
+                            fig_b_sn.add_vline(x=prom_sel, line_dash="dot", line_color="#22c55e", annotation_text=f"Promedio: ${prom_sel:,.2f}", annotation_font_color="#22c55e")
+                            fig_b_sn.update_layout(template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325", font=dict(color="#ffffff"), yaxis=dict(autorange="reversed"), margin=dict(l=20, r=40, t=35, b=20), height=520)
+                            st.plotly_chart(fig_b_sn, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_barras_cmp")
+
+                        elif tipo_vista_sn == "📦 Distribución de Precios (Boxplot)":
+                            top_ent_box = df_sk_sn.groupby("entidad")["precio_promedio"].mean().nlargest(top_n_sn_sk).index
+                            fig_box = px.box(df_sk_sn[df_sk_sn["entidad"].isin(top_ent_box)], x="entidad", y="precio_promedio", color="fecha_str", points="all", labels={"entidad": "Entidad", "precio_promedio": f"Precio ($/{unidad_sel_sniim})", "fecha_str": "Fecha"})
+                            fig_box.add_hline(y=prom_sel, line_dash="dot", line_color="#22c55e", annotation_text=f"Promedio: ${prom_sel:,.2f}", annotation_font_color="#22c55e")
+                            fig_box.update_layout(template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325", font=dict(color="#ffffff"), margin=dict(l=20, r=20, t=35, b=20), height=500)
+                            st.plotly_chart(fig_box, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_box_cmp")
+
+                        else:
+                            df_tabla_sn = df_sk_sn[["fecha_str", "producto", "calidad", "unidad", "entidad", "central_abasto", "precio_promedio"]].copy()
+                            df_tabla_sn.columns = ["Fecha", "Cultivo", "Calidad", "Unidad", "Entidad", "Central de abasto", "Precio ($)"]
+                            st.dataframe(df_tabla_sn.sort_values(["Fecha", "Precio ($)"], ascending=[False, False]).style.format({"Precio ($)": "${:,.2f}"}), use_container_width=True, hide_index=True, height=460)
+
+            with tab_desc:
+                st.markdown("Descarga los datos filtrados de precios históricos, el detalle multi-fecha o la tabla de pronóstico futuro.")
+                dl_c1, dl_c2, dl_c3 = st.columns(3)
+
+                df_hist_exp = df_sn.copy()
+                df_hist_exp["fecha"] = df_hist_exp["fecha"].dt.strftime("%Y-%m-%d")
+
+                with dl_c1:
+                    st.markdown("**1. Histórico SNIIM filtrado**")
+                    st.download_button("⬇️ Descargar Histórico (CSV)", data=df_hist_exp.to_csv(index=False).encode("utf-8-sig"), file_name="sniim_historico_filtrado.csv", mime="text/csv", use_container_width=True, key="dl_sniim_hist_csv")
+                    xlsx_hist = df_a_excel_bytes(df_hist_exp, "Historico_SNIIM")
+                    if xlsx_hist:
+                        st.download_button("⬇️ Descargar Histórico (Excel)", data=xlsx_hist, file_name="sniim_historico_filtrado.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_sniim_hist_xlsx")
+
+                with dl_c2:
+                    st.markdown("**2. Pronóstico de precios futuros**")
+                    if not df_pron_export.empty:
+                        st.download_button("⬇️ Descargar Pronóstico (CSV)", data=df_pron_export.to_csv(index=False).encode("utf-8-sig"), file_name="sniim_pronostico_precios.csv", mime="text/csv", use_container_width=True, key="dl_sniim_pron_csv")
+                        xlsx_pron = df_a_excel_bytes(df_pron_export, "Pronostico_SNIIM")
+                        if xlsx_pron:
+                            st.download_button("⬇️ Descargar Pronóstico (Excel)", data=xlsx_pron, file_name="sniim_pronostico_precios.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_sniim_pron_xlsx")
+                    else:
+                        st.info("Sin suficientes observaciones para exportar pronóstico.")
+
+                with dl_c3:
+                    st.markdown("**3. Selección Multi-Fecha**")
+                    if not df_sk_sn.empty:
+                        df_mf_exp = df_sk_sn[["fecha_str", "producto", "calidad", "unidad", "entidad", "central_abasto", "precio_promedio"]].copy()
+                        st.download_button("⬇️ Descargar Multi-Fecha (CSV)", data=df_mf_exp.to_csv(index=False).encode("utf-8-sig"), file_name="sniim_multifecha.csv", mime="text/csv", use_container_width=True, key="dl_sniim_mf_csv")
+                        xlsx_mf = df_a_excel_bytes(df_mf_exp, "MultiFecha_SNIIM")
+                        if xlsx_mf:
+                            st.download_button("⬇️ Descargar Multi-Fecha (Excel)", data=xlsx_mf, file_name="sniim_multifecha.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_sniim_mf_xlsx")
+                    else:
+                        st.info("Selecciona al menos una fecha en la pestaña Multi-Fecha.")
+
+with tab_balanza:
+    # =============================================================================
+    # 7. SECCIÓN 4: BALANZA COMERCIAL AGROALIMENTARIA (DATAMÉXICO / PARQUET)
+    # =============================================================================
+    st.markdown("---")
+    st.markdown("<h4 style='color: #d4af37 !important;'>4. Balanza Comercial Agroalimentaria (Exportaciones vs. Importaciones)</h4>", unsafe_allow_html=True)
+
+    df_balanza = cargar_balanza_agro()
+
+    if df_balanza.empty:
+        st.info("ℹ️ Configura `BALANZA_PARQUET_URL` en `db.py` (o en Secrets) con la URL pública de Supabase Storage para visualizar la balanza comercial.")
+    else:
+        anio_min_b, anio_max_b = int(df_balanza["anio"].min()), int(df_balanza["anio"].max())
+
+        df_balanza["subsector"] = df_balanza["capitulo"].apply(clasificar_subsector_agro)
+        subsectores_disp = ["Agrícola", "Agroindustrial", "Pecuario y Apícola", "Pesquero"]
+
+        sub_sel = st.multiselect(
+            "🧩 Subsector(es) agroalimentario(s) [elige 1, 2, 3 o los 4]",
+            options=subsectores_disp,
+            default=subsectores_disp,
+            key="balanza_subsectores",
+        )
+
+        df_b_sub = df_balanza[df_balanza["subsector"].isin(sub_sel)] if sub_sel else df_balanza
+
+        with st.expander("🔎 Ver qué capítulos y fracciones componen los subsectores seleccionados", expanded=False):
+            comp_df = (
+                df_b_sub.groupby(["subsector", "capitulo_nom"], as_index=False)["fraccion_hs"]
+                .nunique()
+                .rename(columns={"subsector": "Subsector", "capitulo_nom": "Capítulo LIGIE", "fraccion_hs": "Fracciones únicas"})
+                .sort_values(["Subsector", "Capítulo LIGIE"])
+            )
+            st.dataframe(comp_df, use_container_width=True, hide_index=True)
+
+        b_c1, b_c2, b_c3, b_c4 = st.columns([0.9, 1.2, 1.7, 1.1])
+        with b_c1:
+            anios_b = st.slider("📅 Rango de años", anio_min_b, anio_max_b, (anio_min_b, anio_max_b), key="balanza_anios")
+        with b_c2:
+            caps_disp = sorted(df_b_sub["capitulo_nom"].dropna().unique().tolist())
+            caps_sel = st.multiselect("📦 Capítulo(s) HS2", options=caps_disp, default=[], placeholder="Todos los capítulos...", key="balanza_caps")
+        with b_c3:
+            df_b_tmp = df_b_sub[df_b_sub["capitulo_nom"].isin(caps_sel)] if caps_sel else df_b_sub
+            fracciones_disp = sorted(df_b_tmp["fraccion_nico"].dropna().unique().tolist())
+            fracciones_sel = st.multiselect(
+                "🔖 Fracción arancelaria + NICO",
+                options=fracciones_disp,
+                default=[],
+                placeholder="Escribe fracción, NICO o producto...",
+                key="balanza_fracciones_nico",
+            )
+        with b_c4:
+            paises_disp = sorted(df_b_sub["pais_socio"].dropna().unique().tolist())
+            paises_sel = st.multiselect("🏳️ País(es) socio", options=paises_disp, default=[], placeholder="Todos los países...", key="balanza_paises")
+
+        df_bf = df_b_sub[df_b_sub["anio"].between(anios_b[0], anios_b[1])].copy()
+
+        if caps_sel:
+            df_bf = df_bf[df_bf["capitulo_nom"].isin(caps_sel)]
+        if fracciones_sel:
+            df_bf = df_bf[df_bf["fraccion_nico"].isin(fracciones_sel)]
+        if paises_sel:
+            df_bf = df_bf[df_bf["pais_socio"].isin(paises_sel)]
+
+        if df_bf.empty:
+            st.warning("Sin registros comerciales para esta combinación de filtros.")
+        else:
+            # Normalizar detección de Exportación / Importación
+            es_exp = df_bf["flujo"].str.lower().str.contains("export")
+            es_imp = df_bf["flujo"].str.lower().str.contains("import")
+
+            total_exp = float(df_bf.loc[es_exp, "valor_usd"].sum())
+            total_imp = float(df_bf.loc[es_imp, "valor_usd"].sum())
+            saldo_neto = total_exp - total_imp
+            cobertura = (total_exp / total_imp * 100.0) if total_imp > 0 else 0.0
+
+            bk1, bk2, bk3, bk4 = st.columns(4)
+            bk1.metric("📤 Exportaciones (USD)", f"${total_exp / 1e6:,.1f} M")
+            bk2.metric("📥 Importaciones (USD)", f"${total_imp / 1e6:,.1f} M")
+            bk3.metric(
+                "⚖️ Saldo Comercial (USD)",
+                f"${saldo_neto / 1e6:+,.1f} M",
+                "Superávit" if saldo_neto >= 0 else "Déficit",
+            )
+            bk4.metric("📊 Tasa de Cobertura", f"{cobertura:,.1f}%")
+
+            tab_bal_ev, tab_bal_mensual, tab_bal_analisis, tab_bal_sk, tab_bal_top = st.tabs([
+                    "📊 Evolución de la Balanza",
+                    "📅 Mensual y Acumulado",
+                    "📋 Análisis y Comportamiento Ejecutivo",
+                    "🔀 Flujo Comercial (Sankey)",
+                    "🌍 Top Socios, Productos y Descarga",
+                ])
+
+            with tab_bal_ev:
+                df_anual = (
+                    df_bf.assign(
+                        exp_usd=np.where(es_exp, df_bf["valor_usd"], 0.0),
+                        imp_usd=np.where(es_imp, df_bf["valor_usd"], 0.0),
+                    )
+                    .groupby("anio", as_index=False)[["exp_usd", "imp_usd"]]
+                    .sum()
+                    .sort_values("anio")
+                )
+                df_anual["saldo_usd"] = df_anual["exp_usd"] - df_anual["imp_usd"]
+
+                fig_bal = go.Figure()
+                fig_bal.add_trace(
+                    go.Bar(
+                        x=df_anual["anio"],
+                        y=df_anual["exp_usd"] / 1e6,
+                        name="Exportaciones (M USD)",
+                        marker_color="#22c55e",
+                        hovertemplate="Año %{x}<br>Exportaciones: $%{y:,.2f} M USD<extra></extra>",
+                    )
+                )
+                fig_bal.add_trace(
+                    go.Bar(
+                        x=df_anual["anio"],
+                        y=-(df_anual["imp_usd"] / 1e6),
+                        name="Importaciones (M USD)",
+                        marker_color="#ef4444",
+                        hovertemplate="Año %{x}<br>Importaciones: $%{customdata:,.2f} M USD<extra></extra>",
+                        customdata=df_anual["imp_usd"] / 1e6,
+                    )
+                )
+                fig_bal.add_trace(
+                    go.Scatter(
+                        x=df_anual["anio"],
+                        y=df_anual["saldo_usd"] / 1e6,
+                        name="Saldo Comercial (M USD)",
+                        mode="lines+markers",
+                        line=dict(color="#d4af37", width=3),
+                        marker=dict(size=8, color="#facc15", line=dict(width=1.5, color="#0b1325")),
+                        hovertemplate="Año %{x}<br>Saldo: $%{y:+,.2f} M USD<extra></extra>",
+                    )
+                )
+                fig_bal.add_hline(y=0, line_color="#64748b", line_width=1)
+                fig_bal.update_layout(
+                    template="plotly_dark",
+                    barmode="relative",
+                    plot_bgcolor="#0b1325",
+                    paper_bgcolor="#0b1325",
+                    font=dict(color="#ffffff"),
+                    hovermode="x unified",
+                    xaxis=dict(title="Año", dtick=1, showgrid=False, tickfont=dict(color="#ffffff")),
+                    yaxis=dict(title="Millones de USD", showgrid=False, tickfont=dict(color="#ffffff")),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                    margin=dict(l=20, r=20, t=35, b=20),
+                    height=460,
+                )
+                st.plotly_chart(fig_bal, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="balanza_evolucion")
+            with tab_bal_mensual:
+                df_mensual = cargar_balanza_mensual()
+                if df_mensual.empty:
+                    st.info("ℹ️ Ejecuta `actualizar_balanza_mensual.py` para generar y subir `comercio_agro_mensual.parquet` a Supabase Storage.")
+                else:
+                    df_mensual["subsector"] = df_mensual["capitulo"].apply(clasificar_subsector_agro)
+                    df_mf = df_mensual.copy()
+                    if sub_sel:
+                        df_mf = df_mf[df_mf["subsector"].isin(sub_sel)]
+                    if caps_sel:
+                        df_mf = df_mf[df_mf["capitulo_nom"].isin(caps_sel)]
+                    if fracciones_sel:
+                        pares_sel = []
+                        for item in fracciones_sel:
+                            cod_txt = item.split(" | ", 1)[0].strip()
+                            partes_cod = cod_txt.split("-", 1)
+                            hs_dig = "".join(c for c in partes_cod[0] if c.isdigit())
+                            nico_dig = "".join(c for c in partes_cod[1] if c.isdigit()).zfill(2) if len(partes_cod) > 1 else "00"
+                            if hs_dig:
+                                pares_sel.append((hs_dig, nico_dig))
+
+                        if pares_sel:
+                            mask_frac = pd.Series(False, index=df_mf.index)
+                            tiene_nicos_reales = "nico" in df_mf.columns and (df_mf["nico"] != "00").any()
+                            for hs_dig, nico_dig in pares_sel:
+                                cond_hs = df_mf["fraccion_hs"].str.startswith(hs_dig, na=False)
+                                if nico_dig != "00" and tiene_nicos_reales:
+                                    cond_hs = cond_hs & (df_mf["nico"] == nico_dig)
+                                mask_frac = mask_frac | cond_hs
+                            df_mf = df_mf[mask_frac]
+                    if paises_sel:
+                        df_mf = df_mf[df_mf["pais_socio"].isin(paises_sel)]
+
+                    if df_mf.empty:
+                        st.warning("Sin registros mensuales para los filtros seleccionados.")
+                    else:
+                        MESES_NOM = {
+                            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+                            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+                            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
+                        }
+                        anios_m_disp = sorted(df_mf["anio"].dropna().unique().astype(int).tolist())
+                        default_anios_m = anios_m_disp[-3:] if len(anios_m_disp) >= 3 else anios_m_disp
+
+                        es_exp_m = df_mf["flujo"].str.lower().str.contains("export")
+                        es_imp_m = df_mf["flujo"].str.lower().str.contains("import")
+                        df_m_base = df_mf.assign(
+                            exp_m=np.where(es_exp_m, df_mf["valor_usd"] / 1e6, 0.0),
+                            imp_m=np.where(es_imp_m, df_mf["valor_usd"] / 1e6, 0.0),
+                        )
+
+                        modo_vista_m = st.radio(
+                            "📊 Modo de análisis temporal",
+                            ["📆 Por Mes (comparativa entre meses y años)", "📈 Acumulado al Mes (Enero – Mes corte)"],
+                            horizontal=True,
+                            key="bal_modo_mensual",
+                        )
+
+                        if modo_vista_m.startswith("📆"):
+                            mc1, mc2 = st.columns([1.2, 1.4])
+                            with mc1:
+                                anios_m_sel = st.multiselect("📅 Años a comparar", options=anios_m_disp, default=default_anios_m, key="bal_m_anios")
+                            with mc2:
+                                meses_m_sel = st.multiselect(
+                                    "🗓️ Meses a incluir (vacío = todos)",
+                                    options=list(MESES_NOM.keys()),
+                                    default=[],
+                                    format_func=lambda m: MESES_NOM[m],
+                                    key="bal_m_meses",
+                                )
+
+                            df_pm = df_m_base[df_m_base["anio"].isin(anios_m_sel)].copy()
+                            if meses_m_sel:
+                                df_pm = df_pm[df_pm["mes"].isin(meses_m_sel)]
+
+                            if df_pm.empty:
+                                st.info("Sin datos mensuales para la selección actual.")
+                            else:
+                                df_pm_agg = df_pm.groupby(["anio", "mes"], as_index=False)[["exp_m", "imp_m"]].sum().sort_values(["anio", "mes"])
+                                df_pm_agg["saldo_m"] = df_pm_agg["exp_m"] - df_pm_agg["imp_m"]
+                                df_pm_agg["mes_nom"] = df_pm_agg["mes"].map(MESES_NOM)
+                                df_pm_agg["anio_str"] = df_pm_agg["anio"].astype(str)
+
+                                df_pm_agg = df_pm_agg.sort_values(["mes", "anio"])
+                                df_pm_agg["var_exp_pct"] = df_pm_agg.groupby("mes")["exp_m"].pct_change() * 100.0
+                                df_pm_agg["var_imp_pct"] = df_pm_agg.groupby("mes")["imp_m"].pct_change() * 100.0
+
+                                flujo_graf_m = st.selectbox("🔎 Variable a graficar", ["Exportaciones (MDD)", "Importaciones (MDD)", "Saldo (MDD)"], key="bal_m_var_graf")
+                                col_y_m = {"Exportaciones (MDD)": "exp_m", "Importaciones (MDD)": "imp_m", "Saldo (MDD)": "saldo_m"}[flujo_graf_m]
+                                orden_meses_graf = [MESES_NOM[m] for m in sorted(df_pm_agg["mes"].unique())]
+
+                                fig_pm = px.line(
+                                    df_pm_agg.sort_values(["anio", "mes"]),
+                                    x="mes_nom", y=col_y_m, color="anio_str", markers=True,
+                                    category_orders={"mes_nom": orden_meses_graf},
+                                    labels={"mes_nom": "Mes", col_y_m: flujo_graf_m, "anio_str": "Año"},
+                                )
+                                fig_pm.update_layout(
+                                    template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                                    font=dict(color="#ffffff"), hovermode="x unified",
+                                    margin=dict(l=20, r=20, t=35, b=20), height=420,
+                                )
+                                st.plotly_chart(fig_pm, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_mensual_chart")
+
+                                st.dataframe(
+                                    df_pm_agg.sort_values(["mes", "anio"])[["mes_nom", "anio", "exp_m", "var_exp_pct", "imp_m", "var_imp_pct", "saldo_m"]]
+                                    .rename(columns={
+                                        "mes_nom": "Mes", "anio": "Año", "exp_m": "Exportaciones (MDD)",
+                                        "var_exp_pct": "Var. Exp (%)", "imp_m": "Importaciones (MDD)",
+                                        "var_imp_pct": "Var. Imp (%)", "saldo_m": "Saldo (MDD)",
+                                    })
+                                    .style.format({
+                                        "Exportaciones (MDD)": "${:,.1f}", "Importaciones (MDD)": "${:,.1f}",
+                                        "Saldo (MDD)": "${:+,.1f}", "Var. Exp (%)": "{:+.1f}%", "Var. Imp (%)": "{:+.1f}%",
+                                    }, na_rep="Base"),
+                                    use_container_width=True, hide_index=True,
+                                )
+                        else:
+                            ac1, ac2 = st.columns([1.1, 1.5])
+                            with ac1:
+                                mes_corte_ac = st.selectbox(
+                                    "📆 Acumulado desde Enero hasta:",
+                                    options=list(MESES_NOM.keys()),
+                                    index=8,
+                                    format_func=lambda m: f"Enero – {MESES_NOM[m]}",
+                                    key="bal_ac_mes_corte",
+                                )
+                            with ac2:
+                                anios_ac_sel = st.multiselect("📅 Años a comparar", options=anios_m_disp, default=default_anios_m, key="bal_ac_anios")
+
+                            df_ac = df_m_base[(df_m_base["anio"].isin(anios_ac_sel)) & (df_m_base["mes"] <= mes_corte_ac)].copy()
+                            if df_ac.empty:
+                                st.info("Sin datos acumulados para los años y mes de corte seleccionados.")
+                            else:
+                                df_ac_agg = df_ac.groupby("anio", as_index=False)[["exp_m", "imp_m"]].sum().sort_values("anio")
+                                df_ac_agg["saldo_m"] = df_ac_agg["exp_m"] - df_ac_agg["imp_m"]
+                                df_ac_agg["comercio_m"] = df_ac_agg["exp_m"] + df_ac_agg["imp_m"]
+                                df_ac_agg["var_exp_pct"] = df_ac_agg["exp_m"].pct_change() * 100.0
+                                df_ac_agg["var_imp_pct"] = df_ac_agg["imp_m"].pct_change() * 100.0
+                                df_ac_agg["var_saldo_m"] = df_ac_agg["saldo_m"].diff()
+                                df_ac_agg["Periodo"] = df_ac_agg["anio"].astype(str).map(lambda a: f"Ene–{MESES_NOM[mes_corte_ac][:3]} {a}")
+
+                                fig_ac = go.Figure()
+                                fig_ac.add_trace(go.Bar(x=df_ac_agg["Periodo"], y=df_ac_agg["exp_m"], name="Exportaciones", marker_color="#22c55e", text=df_ac_agg["exp_m"].map(lambda v: f"${v:,.0f}"), textposition="outside"))
+                                fig_ac.add_trace(go.Bar(x=df_ac_agg["Periodo"], y=df_ac_agg["imp_m"], name="Importaciones", marker_color="#ef4444", text=df_ac_agg["imp_m"].map(lambda v: f"${v:,.0f}"), textposition="outside"))
+                                fig_ac.add_trace(go.Bar(x=df_ac_agg["Periodo"], y=df_ac_agg["saldo_m"], name="Saldo", marker_color="#d4af37", text=df_ac_agg["saldo_m"].map(lambda v: f"${v:+,.0f}"), textposition="outside"))
+                                fig_ac.update_layout(
+                                    template="plotly_dark", barmode="group", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                                    font=dict(color="#ffffff"), yaxis=dict(title="Millones de USD", showgrid=False),
+                                    xaxis=dict(title="", showgrid=False), legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                                    margin=dict(l=20, r=20, t=40, b=20), height=420,
+                                )
+                                st.plotly_chart(fig_ac, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_acumulado_chart")
+
+                                st.dataframe(
+                                    df_ac_agg[["Periodo", "exp_m", "var_exp_pct", "imp_m", "var_imp_pct", "saldo_m", "var_saldo_m", "comercio_m"]]
+                                    .rename(columns={
+                                        "exp_m": "Exportaciones (MDD)", "var_exp_pct": "Var. Exp (%)",
+                                        "imp_m": "Importaciones (MDD)", "var_imp_pct": "Var. Imp (%)",
+                                        "saldo_m": "Saldo (MDD)", "var_saldo_m": "Dif. Saldo (MDD)",
+                                        "comercio_m": "Comercio Total (MDD)",
+                                    })
+                                    .style.format({
+                                        "Exportaciones (MDD)": "${:,.1f}", "Importaciones (MDD)": "${:,.1f}",
+                                        "Saldo (MDD)": "${:+,.1f}", "Dif. Saldo (MDD)": "${:+,.1f}",
+                                        "Comercio Total (MDD)": "${:,.1f}", "Var. Exp (%)": "{:+.1f}%", "Var. Imp (%)": "{:+.1f}%",
+                                    }, na_rep="Base"),
+                                    use_container_width=True, hide_index=True,
+                                )
+
+            with tab_bal_analisis:
+                anio_act = int(df_bf["anio"].max())
+                anio_ant = anio_act - 1
+                df_act = df_bf[df_bf["anio"] == anio_act].copy()
+                df_ant = df_bf[df_bf["anio"] == anio_ant].copy()
+
+                df_act["subsector"] = df_act["capitulo"].apply(clasificar_subsector_agro)
+                exp_act = float(df_act.loc[df_act["flujo"].str.lower().str.contains("export"), "valor_usd"].sum()) / 1e6
+                imp_act = float(df_act.loc[df_act["flujo"].str.lower().str.contains("import"), "valor_usd"].sum()) / 1e6
+                saldo_act = exp_act - imp_act
+
+                texto_comp = ""
+                if not df_ant.empty:
+                    exp_ant = float(df_ant.loc[df_ant["flujo"].str.lower().str.contains("export"), "valor_usd"].sum()) / 1e6
+                    imp_ant = float(df_ant.loc[df_ant["flujo"].str.lower().str.contains("import"), "valor_usd"].sum()) / 1e6
+                    saldo_ant = exp_ant - imp_ant
+                    dif_saldo = saldo_act - saldo_ant
+                    pct_exp = ((exp_act - exp_ant) / exp_ant * 100) if exp_ant else 0.0
+                    pct_imp = ((imp_act - imp_ant) / imp_ant * 100) if imp_ant else 0.0
+                    texto_comp = (
+                        f" Respecto a <strong>{anio_ant}</strong>, el saldo varió en <strong>${dif_saldo:+,.1f} MDD</strong>, "
+                        f"con exportaciones cambiando <strong>{pct_exp:+.1f}%</strong> e importaciones <strong>{pct_imp:+.1f}%</strong>."
+                    )
+
+                tipo_saldo = "superávit" if saldo_act >= 0 else "déficit"
+                st.markdown(
+                    f"""
+                    <div class="analisis-box">
+                        <strong>Análisis Ejecutivo de la Balanza Comercial Agroalimentaria ({anio_act})</strong><br><br>
+                        En <strong>{anio_act}</strong>, la Balanza Comercial Agroalimentaria registró un
+                        <strong>{tipo_saldo} de ${abs(saldo_act):,.1f} MDD</strong>, derivado de
+                        <strong>${exp_act:,.1f} MDD</strong> en exportaciones y
+                        <strong>${imp_act:,.1f} MDD</strong> en importaciones (comercio total de
+                        <strong>${exp_act + imp_act:,.1f} MDD</strong>).{texto_comp}
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                st.markdown(f"#### 🧩 Comportamiento por Subsector ({anio_act}, MDD)")
+                df_sub = (
+                    df_act.assign(
+                        Exportaciones=np.where(df_act["flujo"].str.lower().str.contains("export"), df_act["valor_usd"] / 1e6, 0.0),
+                        Importaciones=np.where(df_act["flujo"].str.lower().str.contains("import"), df_act["valor_usd"] / 1e6, 0.0),
+                    )
+                    .groupby("subsector", as_index=False)[["Exportaciones", "Importaciones"]]
+                    .sum()
+                )
+                df_sub["Saldo"] = df_sub["Exportaciones"] - df_sub["Importaciones"]
+                df_sub["Comercio Total"] = df_sub["Exportaciones"] + df_sub["Importaciones"]
+                df_sub = df_sub.sort_values("Saldo", ascending=False)
 
                 st.dataframe(
-                    df_m_agg[["mes_nom", col_anio_av, col_real, col_acum]]
-                    .rename(columns={
-                        "mes_nom": "Mes",
-                        col_anio_av: etiqueta_anio_av,
-                        col_real: f"Mensual Real ({unidad_av})",
-                        col_acum: f"Acumulado ({unidad_av})",
-                    })
-                    .style.format({
-                        f"Mensual Real ({unidad_av})": "{:,.2f}",
-                        f"Acumulado ({unidad_av})": "{:,.2f}",
+                    df_sub.style.format({
+                        "Exportaciones": "${:,.1f}",
+                        "Importaciones": "${:,.1f}",
+                        "Saldo": "${:+,.1f}",
+                        "Comercio Total": "${:,.1f}",
                     }),
                     use_container_width=True,
                     hide_index=True,
                 )
+
+                df_prod_sal = (
+                    df_act.assign(
+                        exp_m=np.where(df_act["flujo"].str.lower().str.contains("export"), df_act["valor_usd"] / 1e6, 0.0),
+                        imp_m=np.where(df_act["flujo"].str.lower().str.contains("import"), df_act["valor_usd"] / 1e6, 0.0),
+                    )
+                    .groupby(["subsector", "producto"], as_index=False)[["exp_m", "imp_m"]]
+                    .sum()
+                )
+                df_prod_sal["saldo_m"] = df_prod_sal["exp_m"] - df_prod_sal["imp_m"]
+
+                col_sup, col_def = st.columns(2)
+                with col_sup:
+                    st.markdown(f"#### 🟢 Top 8 Productos con Mayor Superávit ({anio_act})")
+                    top_sup = df_prod_sal[df_prod_sal["saldo_m"] > 0].sort_values("saldo_m", ascending=False).head(8)
+                    st.dataframe(
+                        top_sup[["subsector", "producto", "saldo_m"]].rename(
+                            columns={"subsector": "Subsector", "producto": "Producto", "saldo_m": "Superávit (MDD)"}
+                        ).style.format({"Superávit (MDD)": "${:+,.1f}"}),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                with col_def:
+                    st.markdown(f"#### 🔴 Top 8 Productos con Mayor Déficit ({anio_act})")
+                    top_def = df_prod_sal[df_prod_sal["saldo_m"] < 0].sort_values("saldo_m", ascending=True).head(8)
+                    st.dataframe(
+                        top_def[["subsector", "producto", "saldo_m"]].rename(
+                            columns={"subsector": "Subsector", "producto": "Producto", "saldo_m": "Déficit (MDD)"}
+                        ).style.format({"Déficit (MDD)": "${:+,.1f}"}),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+
+            with tab_bal_sk:
+                FLUJOS_BALANZA_SANKEY = {
+                    "Capítulo → País": ["capitulo_nom", "pais_socio"],
+                    "País → Capítulo": ["pais_socio", "capitulo_nom"],
+                    "Producto / Fracción → País": ["prod_etiqueta", "pais_socio"],
+                    "País → Producto / Fracción": ["pais_socio", "prod_etiqueta"],
+                    "Capítulo → Producto / Fracción → País": ["capitulo_nom", "prod_etiqueta", "pais_socio"],
+                    "País → Capítulo → Producto / Fracción": ["pais_socio", "capitulo_nom", "prod_etiqueta"],
+                    "Subsector → Capítulo → País": ["subsector", "capitulo_nom", "pais_socio"],
+                    "País → Subsector → Capítulo": ["pais_socio", "subsector", "capitulo_nom"],
+                }
+
+                sk_b1, sk_b2, sk_b3 = st.columns([1.0, 1.6, 1.1])
+                with sk_b1:
+                    flujo_sk_sel = st.selectbox("🔄 Flujo a desglosar", ["Exportaciones", "Importaciones"], key="bal_sk_flujo")
+                with sk_b2:
+                    orden_bal_sk = st.selectbox("🔀 Orden del flujo", list(FLUJOS_BALANZA_SANKEY.keys()), key="bal_sk_orden")
+                with sk_b3:
+                    top_n_bal = st.slider("🏆 Máx. nodos por nivel", 4, 20, 10, 1, key="bal_sk_top")
+
+                mask_f = es_exp if flujo_sk_sel == "Exportaciones" else es_imp
+                df_bsk = df_bf[mask_f].copy()
+
+                if df_bsk.empty:
+                    st.info(f"Sin datos de {flujo_sk_sel.lower()} para el Sankey.")
+                else:
+                    if "subsector" not in df_bsk.columns:
+                        df_bsk["subsector"] = df_bsk["capitulo"].apply(clasificar_subsector_agro)
+                    if "fraccion_nico" in df_bsk.columns:
+                        df_bsk["prod_etiqueta"] = df_bsk["fraccion_nico"].astype(str)
+                    else:
+                        df_bsk["prod_etiqueta"] = (
+                            df_bsk["fraccion_hs"].astype(str) + "-" + df_bsk["nico"].astype(str) + " | " + df_bsk["producto"].astype(str)
+                        )
+
+                    dims_bal = FLUJOS_BALANZA_SANKEY[orden_bal_sk]
+                    for dim_col in dims_bal:
+                        top_vals = df_bsk.groupby(dim_col)["valor_usd"].sum().nlargest(top_n_bal).index
+                        df_bsk = df_bsk[df_bsk[dim_col].isin(top_vals)].copy()
+
+                    pref_bal = {
+                        "subsector": "S",
+                        "capitulo_nom": "C",
+                        "prod_etiqueta": "P",
+                        "pais_socio": "G",
+                    }
+                    nombres_nivel_bal = {
+                        "S": "Subsector",
+                        "C": "Capítulo HS2",
+                        "P": "Fracción / Producto",
+                        "G": "País socio",
+                    }
+                    paletas_bal = {
+                        "S": ["#a855f7", "#8b5cf6", "#ec4899", "#06b6d4"],
+                        "C": ["#22c55e", "#10b981", "#84cc16", "#16a34a", "#34d399", "#059669"],
+                        "P": ["#f59e0b", "#eab308", "#fbbf24", "#f97316", "#fb923c", "#d97706"],
+                        "G": ["#38bdf8", "#3b82f6", "#0ea5e9", "#818cf8", "#2dd4bf", "#60a5fa"],
+                    }
+
+                    for dim_col in dims_bal:
+                        df_bsk[f"n_{dim_col}"] = f"{pref_bal[dim_col]}|" + df_bsk[dim_col].astype(str)
+
+                    links_list_b = []
+                    for i_b in range(len(dims_bal) - 1):
+                        c_src = f"n_{dims_bal[i_b]}"
+                        c_tgt = f"n_{dims_bal[i_b + 1]}"
+                        agg_b = df_bsk.groupby([c_src, c_tgt], as_index=False)["valor_usd"].sum()
+                        agg_b = agg_b.rename(columns={c_src: "src", c_tgt: "tgt"})
+                        agg_b["val_m"] = agg_b["valor_usd"] / 1e6
+                        links_list_b.append(agg_b)
+
+                    links_b = pd.concat(links_list_b, ignore_index=True)
+                    links_b = links_b[links_b["val_m"] > 0]
+
+                    if links_b.empty:
+                        st.info(f"Sin enlaces suficientes de {flujo_sk_sel.lower()} para construir el Sankey.")
+                    else:
+                        nodos_b = list(dict.fromkeys(links_b["src"].tolist() + links_b["tgt"].tolist()))
+                        idx_b = {n: i for i, n in enumerate(nodos_b)}
+                        cnt_b = {k: 0 for k in paletas_bal}
+                        lbl_b_full, col_b, cmap_b = [], [], {}
+
+                        for n in nodos_b:
+                            p_n, e_n = n.split("|", 1)
+                            pal = paletas_bal.get(p_n, ["#64748b"])
+                            hx = pal[cnt_b[p_n] % len(pal)]
+                            cnt_b[p_n] += 1
+                            lbl_b_full.append(e_n)
+                            col_b.append(hx)
+                            cmap_b[n] = hx
+
+                        prefijos_ord_b = [pref_bal[d] for d in dims_bal]
+                        n_cols_b = len(prefijos_ord_b)
+                        tot_src_b = links_b.groupby("src")["val_m"].sum().to_dict()
+                        tot_tgt_b = links_b.groupby("tgt")["val_m"].sum().to_dict()
+                        val_nodo_b = {n: max(tot_src_b.get(n, 0.0), tot_tgt_b.get(n, 0.0)) for n in nodos_b}
+
+                        nodos_por_col_b = {p: [] for p in prefijos_ord_b}
+                        for n in nodos_b:
+                            p_n = n.split("|", 1)[0]
+                            if p_n in nodos_por_col_b:
+                                nodos_por_col_b[p_n].append(n)
+                        for p_n in nodos_por_col_b:
+                            nodos_por_col_b[p_n].sort(key=lambda x: val_nodo_b.get(x, 0.0), reverse=True)
+
+                        # Márgenes amplios a izquierda y derecha para colocar los nombres fuera del diagrama
+                        x_dom_0, x_dom_1, y_dom_0, y_dom_1 = 0.25, 0.75, 0.04, 0.90
+                        node_x_b, node_y_b, node_labels_b_plot, anotaciones_b = [], [], [], []
+
+                        for col_i, pref_col in enumerate(prefijos_ord_b):
+                            x_col_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_b - 1 else col_i / (n_cols_b - 1))
+                            anotaciones_b.append(
+                                dict(
+                                    x=x_dom_0 + x_col_rel * (x_dom_1 - x_dom_0),
+                                    y=0.97,
+                                    xref="paper",
+                                    yref="paper",
+                                    text=f"<b>{nombres_nivel_bal.get(pref_col, '')}</b>",
+                                    showarrow=False,
+                                    xanchor="center",
+                                    font=dict(color="#d4af37", size=12),
+                                )
+                            )
+
+                        def _acortar_bal(txt: str, max_len: int = 34) -> str:
+                            return txt if len(txt) <= max_len else txt[: max_len - 1] + "…"
+
+                        for n in nodos_b:
+                            pref_n, etiq_n = n.split("|", 1)
+                            col_i = prefijos_ord_b.index(pref_n)
+                            lista_col = nodos_por_col_b[pref_n]
+                            pos_i, n_en_col = lista_col.index(n), len(lista_col)
+                            x_rel = 0.001 if col_i == 0 else (0.999 if col_i == n_cols_b - 1 else col_i / (n_cols_b - 1))
+                            y_rel = 0.5 if n_en_col == 1 else (0.03 + 0.94 * (pos_i / (n_en_col - 1)))
+                            node_x_b.append(x_rel)
+                            node_y_b.append(y_rel)
+                            y_paper = y_dom_1 - y_rel * (y_dom_1 - y_dom_0)
+
+                            if col_i == 0:
+                                node_labels_b_plot.append("")
+                                anotaciones_b.append(
+                                    dict(
+                                        x=x_dom_0 - 0.012,
+                                        y=y_paper,
+                                        xref="paper",
+                                        yref="paper",
+                                        text=_acortar_bal(etiq_n, 34),
+                                        showarrow=False,
+                                        xanchor="right",
+                                        yanchor="middle",
+                                        bgcolor="rgba(11, 19, 37, 0.85)",
+                                        borderpad=2,
+                                        font=dict(color="#ffffff", size=11),
+                                    )
+                                )
+                            elif col_i == n_cols_b - 1:
+                                node_labels_b_plot.append("")
+                                anotaciones_b.append(
+                                    dict(
+                                        x=x_dom_1 + 0.012,
+                                        y=y_paper,
+                                        xref="paper",
+                                        yref="paper",
+                                        text=_acortar_bal(etiq_n, 34),
+                                        showarrow=False,
+                                        xanchor="left",
+                                        yanchor="middle",
+                                        bgcolor="rgba(11, 19, 37, 0.85)",
+                                        borderpad=2,
+                                        font=dict(color="#ffffff", size=11),
+                                    )
+                                )
+                            else:
+                                node_labels_b_plot.append(_acortar_bal(etiq_n, 24))
+
+                        alto_bal_sk = max(520, min(860, max((len(v) for v in nodos_por_col_b.values()), default=6) * 38))
+                        fig_bsk = go.Figure(
+                            data=[
+                                go.Sankey(
+                                    arrangement="freeform",
+                                    domain=dict(x=[x_dom_0, x_dom_1], y=[y_dom_0, y_dom_1]),
+                                    textfont=dict(color="#ffffff", size=11, family="Arial, sans-serif"),
+                                    node=dict(
+                                        pad=16,
+                                        thickness=18,
+                                        line=dict(color="#0b1325", width=0.8),
+                                        label=node_labels_b_plot,
+                                        x=node_x_b,
+                                        y=node_y_b,
+                                        color=col_b,
+                                        customdata=lbl_b_full,
+                                        hovertemplate="<b>%{customdata}</b><br>Total: $%{value:,.2f} M USD<extra></extra>",
+                                    ),
+                                    link=dict(
+                                        source=[idx_b[s] for s in links_b["src"]],
+                                        target=[idx_b[t] for t in links_b["tgt"]],
+                                        value=links_b["val_m"].tolist(),
+                                        color=[hex_to_rgba(cmap_b.get(s, "#22c55e"), 0.36) for s in links_b["src"]],
+                                        hovertemplate="%{source.customdata} → %{target.customdata}<br>$%{value:,.2f} M USD<extra></extra>",
+                                    ),
+                                )
+                            ]
+                        )
+                        fig_bsk.update_layout(
+                            title=dict(
+                                text=f"Flujo de {flujo_sk_sel} ({orden_bal_sk}, {anios_b[0]}–{anios_b[1]}) — Millones de USD",
+                                font=dict(color="#ffffff", size=15),
+                            ),
+                            font=dict(color="#ffffff", size=12),
+                            paper_bgcolor="#0b1325",
+                            plot_bgcolor="#0b1325",
+                            annotations=anotaciones_b,
+                            uirevision=f"bal_sk_{flujo_sk_sel}_{orden_bal_sk}_{anios_b[0]}_{anios_b[1]}_{top_n_bal}",
+                            margin=dict(l=15, r=15, t=55, b=15),
+                            height=alto_bal_sk,
+                        )
+                        st.plotly_chart(fig_bsk, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="balanza_sankey")
+
+            with tab_bal_top:
+                tc1, tc2 = st.columns(2)
+                with tc1:
+                    st.markdown("#### 🌎 Top 10 Países Socios (M USD)")
+                    df_top_paises = (
+                        df_bf.assign(
+                            exp_m=np.where(es_exp, df_bf["valor_usd"] / 1e6, 0.0),
+                            imp_m=np.where(es_imp, df_bf["valor_usd"] / 1e6, 0.0),
+                        )
+                        .groupby("pais_socio", as_index=False)[["exp_m", "imp_m"]]
+                        .sum()
+                    )
+                    df_top_paises["total_m"] = df_top_paises["exp_m"] + df_top_paises["imp_m"]
+                    df_top_paises = df_top_paises.sort_values("total_m", ascending=False).head(10)
+
+                    fig_tp = go.Figure()
+                    fig_tp.add_trace(go.Bar(y=df_top_paises["pais_socio"], x=df_top_paises["exp_m"], name="Exportaciones", orientation="h", marker_color="#22c55e"))
+                    fig_tp.add_trace(go.Bar(y=df_top_paises["pais_socio"], x=df_top_paises["imp_m"], name="Importaciones", orientation="h", marker_color="#ef4444"))
+                    fig_tp.update_layout(
+                        template="plotly_dark", barmode="group", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                        font=dict(color="#ffffff"), yaxis=dict(autorange="reversed", title=""), xaxis=dict(title="Millones de USD"),
+                        margin=dict(l=10, r=20, t=20, b=20), height=420,
+                    )
+                    st.plotly_chart(fig_tp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_top_paises")
+
+                with tc2:
+                    st.markdown("#### 🥑 Top 10 Productos HS4 (M USD)")
+                    df_top_prods = (
+                        df_bf.assign(
+                            exp_m=np.where(es_exp, df_bf["valor_usd"] / 1e6, 0.0),
+                            imp_m=np.where(es_imp, df_bf["valor_usd"] / 1e6, 0.0),
+                        )
+                        .groupby("producto", as_index=False)[["exp_m", "imp_m"]]
+                        .sum()
+                    )
+                    df_top_prods["total_m"] = df_top_prods["exp_m"] + df_top_prods["imp_m"]
+                    df_top_prods = df_top_prods.sort_values("total_m", ascending=False).head(10)
+
+                    fig_tprod = go.Figure()
+                    fig_tprod.add_trace(go.Bar(y=df_top_prods["producto"].str.slice(0, 32), x=df_top_prods["exp_m"], name="Exportaciones", orientation="h", marker_color="#22c55e"))
+                    fig_tprod.add_trace(go.Bar(y=df_top_prods["producto"].str.slice(0, 32), x=df_top_prods["imp_m"], name="Importaciones", orientation="h", marker_color="#ef4444"))
+                    fig_tprod.update_layout(
+                        template="plotly_dark", barmode="group", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                        font=dict(color="#ffffff"), yaxis=dict(autorange="reversed", title=""), xaxis=dict(title="Millones de USD"),
+                        margin=dict(l=10, r=20, t=20, b=20), height=420,
+                    )
+                    st.plotly_chart(fig_tprod, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="bal_top_prods")
+
+                st.markdown("#### 📥 Descargar Datos Filtrados de Balanza")
+                dc1, dc2 = st.columns(2)
+                df_b_exp = df_bf[["anio", "flujo", "capitulo_nom", "fraccion_hs", "nico", "producto", "pais_socio", "valor_usd"]].copy()
+                with dc1:
+                    st.download_button(
+                        "⬇️ Descargar Balanza (CSV)",
+                        data=df_b_exp.to_csv(index=False).encode("utf-8-sig"),
+                        file_name=f"balanza_agro_{anios_b[0]}_{anios_b[1]}.csv",
+                        mime="text/csv",
+                        use_container_width=True,
+                        key="dl_bal_csv",
+                    )
+                with dc2:
+                    xlsx_bal = df_a_excel_bytes(df_b_exp, "Balanza_Agro")
+                    if xlsx_bal:
+                        st.download_button(
+                            "⬇️ Descargar Balanza (Excel)",
+                            data=xlsx_bal,
+                            file_name=f"balanza_agro_{anios_b[0]}_{anios_b[1]}.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            use_container_width=True,
+                            key="dl_bal_xlsx",
+                        )
