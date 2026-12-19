@@ -21,6 +21,8 @@ from analytics import (
     pronosticar_holt_amortiguado,
     calcular_avance_mensual_real,
     ETIQUETAS_18_MESES,
+    calcular_ciclo_y_fenologia_municipal,
+    COLORES_FENOLOGIA,
 )
 from db import (
     cargar_catalogos_siacon,
@@ -32,6 +34,9 @@ from db import (
     consultar_sniim_filtrado,
     cargar_balanza_mensual,
     cargar_avance_agricola,
+    cargar_resumen_ejecutivo_sniim,
+    cargar_resumen_ejecutivo_sniim,
+    cargar_riesgo_fitosanitario,
 )
 
 # -----------------------------------------------------------------------------
@@ -408,11 +413,12 @@ def _filtrar_top_dim(df_in: pd.DataFrame, dim: str, top_n: int, metrica: str) ->
 # -----------------------------------------------------------------------------
 # NAVEGACIÓN PRINCIPAL POR PESTAÑAS
 # -----------------------------------------------------------------------------
-tab_siacon, tab_avance, tab_sniim, tab_balanza = st.tabs([
+tab_siacon, tab_avance, tab_sniim, tab_balanza, tab_fito = st.tabs([
     "🌱 SIACON: Cierre y Mapas",
     "🌾 Avance Siembras y Cosechas",
     "💲 Precios SNIIM",
     "🌎 Balanza Comercial",
+    "🐛 Monitor Fitosanitario",
 ])
 
 with tab_siacon:
@@ -1622,7 +1628,7 @@ with tab_avance:
             "Producción (ton)": ("produccion", "produccion_mes_real", "ton"),
         }
 
-        av_f1, av_f2, av_f3, av_f4, av_f5 = st.columns([1.3, 1.0, 1.0, 1.0, 1.1])
+        av_f1, av_f2, av_f3, av_f4, av_f5, av_f6 = st.columns([1.2, 1.0, 1.0, 0.9, 0.9, 1.1])
         with av_f1:
             cults_av = sorted(df_avance_raw["cultivo"].dropna().astype(str).unique().tolist())
             def_cult_av = ["Maíz grano"] if "Maíz grano" in cults_av else cults_av[:1]
@@ -1631,12 +1637,16 @@ with tab_avance:
             ests_av = ["Todos"] + sorted(df_avance_raw["estado"].dropna().astype(str).unique().tolist())
             av_est_sel = st.selectbox("📍 Estado", ests_av, key="av_est")
         with av_f3:
+            df_mun_opts = df_avance_raw if av_est_sel == "Todos" else df_avance_raw[df_avance_raw["estado"] == av_est_sel]
+            muns_av = sorted(df_mun_opts["municipio"].dropna().astype(str).unique().tolist())
+            av_mun_sel = st.multiselect("🏘️ Municipio(s)", muns_av, default=[], placeholder="Todos...", key="av_mun")
+        with av_f4:
             ciclos_av = sorted(df_avance_raw["ciclo"].dropna().astype(str).unique().tolist())
             av_ciclo_sel = st.multiselect("🌤️ Ciclo", ciclos_av, default=[], key="av_ciclo")
-        with av_f4:
+        with av_f5:
             mods_av = sorted(df_avance_raw["modalidad"].dropna().astype(str).unique().tolist())
             av_mod_sel = st.multiselect("💧 Modalidad", mods_av, default=[], key="av_mod")
-        with av_f5:
+        with av_f6:
             av_metrica_lbl = st.selectbox("📊 Variable", list(METRICAS_AV_MAP.keys()), key="av_metrica")
 
         col_acum, col_real, unidad_av = METRICAS_AV_MAP[av_metrica_lbl]
@@ -1646,6 +1656,8 @@ with tab_avance:
             df_av_f = df_av_f[df_av_f["cultivo"].isin(av_cult_sel)]
         if av_est_sel != "Todos":
             df_av_f = df_av_f[df_av_f["estado"] == av_est_sel]
+        if av_mun_sel:
+            df_av_f = df_av_f[df_av_f["municipio"].isin(av_mun_sel)]
         if av_ciclo_sel:
             df_av_f = df_av_f[df_av_f["ciclo"].isin(av_ciclo_sel)]
         if av_mod_sel:
@@ -1692,10 +1704,157 @@ with tab_avance:
 
             col_val_activa = col_real if modo_calculo_av.startswith("📆") else col_acum
 
-            tab_av_ev, tab_av_comp = st.tabs([
-                f"📈 Evolución Temporal con Desglose Sankey ({etiqueta_anio_av})",
-                f"📅 Comparativa Mensual y Acumulado ({etiqueta_anio_av})",
-            ])
+        tab_av_ev, tab_av_comp, tab_av_feno = st.tabs([
+            f"📈 Evolución Temporal con Desglose Sankey ({etiqueta_anio_av})",
+            f"📅 Comparativa Mensual y Acumulado ({etiqueta_anio_av})",
+            "🌱 Municipios, Ciclo Productivo y Gantt Fenológico",
+        ])
+
+        with tab_av_feno:
+            f_c1, f_c2, f_c3 = st.columns([1.0, 1.2, 1.0])
+            with f_c1:
+                anio_feno_sel = st.selectbox(f"📅 {etiqueta_anio_av}", sorted(anios_av_disp, reverse=True), key="av_feno_anio")
+            with f_c2:
+                meses_feno_disp = sorted([int(m) for m in df_av_calc["mes_idx_agricola"].dropna().unique() if 1 <= int(m) <= 18])
+                mes_feno_sel = st.selectbox(
+                    "📆 Mes específico de siembra",
+                    options=meses_feno_disp,
+                    index=min(len(meses_feno_disp) - 1, 6),
+                    format_func=lambda m: f"Mes {m}: {ETIQUETAS_18_MESES.get(m, str(m))}",
+                    key="av_feno_mes",
+                )
+            with f_c3:
+                top_n_mun_feno = st.slider("🏆 Top municipios", 5, 25, 12, 1, key="av_feno_top")
+
+            df_feno_anio = df_av_calc[df_av_calc[col_anio_av] == anio_feno_sel].copy()
+
+            # 1. Gráfica horizontal: Municipios que siembran en el mes específico
+            df_siem_mes = (
+                df_feno_anio[(df_feno_anio["mes_idx_agricola"] == mes_feno_sel) & (df_feno_anio["sembrada_mes_real"] > 0)]
+                .groupby(["estado", "municipio"], observed=True, as_index=False)["sembrada_mes_real"]
+                .sum()
+                .sort_values("sembrada_mes_real", ascending=False)
+                .head(top_n_mun_feno)
+            )
+            df_siem_mes["etiqueta"] = df_siem_mes["municipio"].astype(str) + " (" + df_siem_mes["estado"].astype(str).str[:4] + ".)"
+
+            g_m1, g_m2 = st.columns(2)
+            with g_m1:
+                st.markdown(f"#### 🚜 Municipios que siembran en {ETIQUETAS_18_MESES.get(mes_feno_sel)} ({anio_feno_sel})")
+                if df_siem_mes.empty:
+                    st.info("Sin siembras registradas en este mes específico.")
+                else:
+                    fig_hm = px.bar(
+                        df_siem_mes, x="sembrada_mes_real", y="etiqueta", color="estado",
+                        orientation="h", text_auto=",.0f",
+                        labels={"sembrada_mes_real": "Superficie sembrada en el mes (ha)", "etiqueta": "Municipio"},
+                    )
+                    fig_hm.update_layout(
+                        template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                        yaxis=dict(autorange="reversed"), margin=dict(l=10, r=30, t=20, b=20), height=420,
+                    )
+                    st.plotly_chart(fig_hm, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mun_siembra_mes")
+
+            # 2. Comparativa en porcentaje: % Siembra vs % Producción por mes
+            with g_m2:
+                st.markdown(f"#### ⚖️ Distribución % Mensual: Siembra vs. Producción ({anio_feno_sel})")
+                df_pct_sp = (
+                    df_feno_anio[df_feno_anio["mes_idx_agricola"].between(1, 18)]
+                    .groupby("mes_idx_agricola", as_index=False)[["sembrada_mes_real", "produccion_mes_real"]]
+                    .sum()
+                    .sort_values("mes_idx_agricola")
+                )
+                tot_s = df_pct_sp["sembrada_mes_real"].sum()
+                tot_p = df_pct_sp["produccion_mes_real"].sum()
+                df_pct_sp["pct_siembra"] = (df_pct_sp["sembrada_mes_real"] / tot_s * 100.0) if tot_s > 0 else 0.0
+                df_pct_sp["pct_produccion"] = (df_pct_sp["produccion_mes_real"] / tot_p * 100.0) if tot_p > 0 else 0.0
+                df_pct_sp["mes_lbl"] = df_pct_sp["mes_idx_agricola"].map(ETIQUETAS_18_MESES)
+
+                fig_sp = go.Figure()
+                fig_sp.add_trace(go.Bar(x=df_pct_sp["mes_lbl"], y=df_pct_sp["pct_siembra"], name="% Siembra mensual", marker_color="#4CAF50"))
+                fig_sp.add_trace(go.Scatter(x=df_pct_sp["mes_lbl"], y=df_pct_sp["pct_produccion"], name="% Producción mensual", mode="lines+markers", line=dict(color="#F97316", width=3)))
+                fig_sp.update_layout(
+                    template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                    yaxis=dict(title="% del total anual", ticksuffix="%"), hovermode="x unified",
+                    legend=dict(orientation="h", y=1.08), margin=dict(l=10, r=10, t=25, b=20), height=420,
+                )
+                st.plotly_chart(fig_sp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_pct_siembra_prod")
+
+            # 3. Diagrama de Gantt Fenológico Interactivo (derivado de datos reales)
+            st.markdown(f"#### 🗓️ Diagrama de Gantt Fenológico por Municipio ({anio_feno_sel} — sin datos inventados)")
+            df_ciclo = calcular_ciclo_y_fenologia_municipal(df_feno_anio, col_anio=col_anio_av)
+            if df_ciclo.empty:
+                st.info("Sin suficientes registros para construir el Gantt fenológico.")
+            else:
+                df_ciclo_top = df_ciclo.sort_values("sembrada_max", ascending=False).head(top_n_mun_feno).copy()
+                df_ciclo_top["etiqueta"] = df_ciclo_top["municipio"].astype(str) + " (" + df_ciclo_top["estado"].astype(str).str[:4] + ".)"
+
+                fig_gantt = go.Figure()
+                leyenda_usada = set()
+
+                for _, r in df_ciclo_top.iterrows():
+                    mun_lbl = r["etiqueta"]
+                    s1, s2 = r["ini_siembra"], r["fin_siembra"]
+                    c1, c2 = r["ini_cosecha"], r["fin_cosecha"]
+
+                    segmentos = []
+                    if pd.notna(s1) and pd.notna(s2):
+                        segmentos.append(("Siembra / Emergencia", s1, max(s2, s1) + 0.8))
+                    if pd.notna(s1) and pd.notna(c1) and c1 > s1:
+                        mid = s1 + (c1 - s1) / 2.0
+                        segmentos.append(("Desarrollo Vegetativo", s1 + 0.8, mid))
+                        segmentos.append(("Floración / Llenado", mid, c1))
+                    if pd.notna(c1) and pd.notna(c2):
+                        segmentos.append(("Cosecha Activa", c1, max(c2, c1) + 0.8))
+
+                    for etapa_nom, ini_x, fin_x in segmentos:
+                        if fin_x <= ini_x:
+                            continue
+                        mostrar_leg = etapa_nom not in leyenda_usada
+                        leyenda_usada.add(etapa_nom)
+                        fig_gantt.add_trace(
+                            go.Bar(
+                                y=[mun_lbl],
+                                x=[fin_x - ini_x],
+                                base=[ini_x],
+                                orientation="h",
+                                name=etapa_nom,
+                                legendgroup=etapa_nom,
+                                showlegend=mostrar_leg,
+                                marker=dict(color=COLORES_FENOLOGIA[etapa_nom], line=dict(color="#0b1325", width=1)),
+                                hovertemplate=f"<b>{mun_lbl}</b><br>{etapa_nom}<br>Ciclo est.: {r['duracion_ciclo_meses']} meses<br>Etapa actual: {r['etapa_actual']}<extra></extra>",
+                            )
+                        )
+
+                fig_gantt.update_layout(
+                    template="plotly_dark", barmode="overlay",
+                    plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                    xaxis=dict(
+                        title="Calendario Agrícola (18 meses)",
+                        tickmode="array",
+                        tickvals=list(ETIQUETAS_18_MESES.keys()),
+                        ticktext=list(ETIQUETAS_18_MESES.values()),
+                        range=[0.5, 19.0],
+                    ),
+                    yaxis=dict(autorange="reversed", title=""),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                    margin=dict(l=15, r=15, t=40, b=20),
+                    height=max(380, len(df_ciclo_top) * 34),
+                )
+                st.plotly_chart(fig_gantt, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_gantt_feno")
+
+                st.dataframe(
+                    df_ciclo_top[[
+                        "estado", "municipio", "cultivo", "etapa_actual", "duracion_ciclo_meses",
+                        "sembrada_max", "avance_cosecha_pct", "siniestralidad_pct", "rendimiento_ton_ha"
+                    ]].rename(columns={
+                        "estado": "Estado", "municipio": "Municipio", "cultivo": "Cultivo",
+                        "etapa_actual": "Etapa Fenológica", "duracion_ciclo_meses": "Ciclo Est. (meses)",
+                        "sembrada_max": "Sembrada (ha)", "avance_cosecha_pct": "Avance Cosecha (%)",
+                        "siniestralidad_pct": "Siniestralidad (%)", "rendimiento_ton_ha": "Rendimiento (t/ha)",
+                    }),
+                    use_container_width=True, hide_index=True,
+                )
 
             # ---------------------------------------------------------------------
             # TAB 1: EVOLUCIÓN TEMPORAL CON DESGLOSE SANKEY POR AÑO
@@ -1974,6 +2133,113 @@ with tab_sniim:
                 f"⚠️ Base SNIIM desactualizada — Última fecha registrada: **{meta_sniim['ultima_fecha']}** "
                 f"(hace {dias_sin_act} días). Revisa la ejecución de `actualizar_sniim.py`."
             )
+
+        with st.expander("🚨 Monitor Nacional Ejecutivo de Precios (Alertas, Rankings y Dispersión)", expanded=True):
+            df_mon = cargar_resumen_ejecutivo_sniim(meta_sniim["fuente"])
+            if df_mon.empty:
+                st.info("Sin datos recientes en kilogramo para el monitor ejecutivo.")
+            else:
+                f_max = df_mon["fecha"].max()
+                n_centrales = int(df_mon["central_abasto"].nunique())
+                n_prods = int(df_mon["producto"].nunique())
+
+                # Calcular variaciones semanal (7d), mensual (30d), anual (365d) y racha al alza por (producto, calidad)
+                serie_pc = (
+                    df_mon.groupby(["producto", "calidad", "fecha"], as_index=False)["precio_promedio"]
+                    .mean()
+                    .sort_values(["producto", "calidad", "fecha"])
+                )
+                filas_prio = []
+                for (prod, cal), g in serie_pc.groupby(["producto", "calidad"]):
+                    p_act = float(g["precio_promedio"].iloc[-1])
+                    g_sem = g[g["fecha"] <= f_max - pd.Timedelta(days=7)]
+                    g_mes = g[g["fecha"] <= f_max - pd.Timedelta(days=30)]
+                    g_ani = g[g["fecha"] <= f_max - pd.Timedelta(days=365)]
+
+                    var_sem = ((p_act - g_sem["precio_promedio"].iloc[-1]) / g_sem["precio_promedio"].iloc[-1] * 100.0) if not g_sem.empty and g_sem["precio_promedio"].iloc[-1] > 0 else np.nan
+                    var_mes = ((p_act - g_mes["precio_promedio"].iloc[-1]) / g_mes["precio_promedio"].iloc[-1] * 100.0) if not g_mes.empty and g_mes["precio_promedio"].iloc[-1] > 0 else np.nan
+                    var_ani = ((p_act - g_ani["precio_promedio"].iloc[-1]) / g_ani["precio_promedio"].iloc[-1] * 100.0) if not g_ani.empty and g_ani["precio_promedio"].iloc[-1] > 0 else np.nan
+
+                    # Racha de periodos consecutivos al alza
+                    diffs = g["precio_promedio"].diff().dropna().values[::-1]
+                    racha = 0
+                    for d in diffs:
+                        if d > 0:
+                            racha += 1
+                        else:
+                            break
+
+                    if (pd.notna(var_sem) and var_sem >= 15) or (pd.notna(var_mes) and var_mes >= 30):
+                        nivel_alerta = "CRÍTICA"
+                    elif (pd.notna(var_sem) and var_sem >= 8) or (pd.notna(var_mes) and var_mes >= 15) or racha >= 3:
+                        nivel_alerta = "ALERTA"
+                    else:
+                        nivel_alerta = "ESTABLE"
+
+                    filas_prio.append({
+                        "Producto": prod, "Calidad": cal, "Precio Actual ($/kg)": p_act,
+                        "Var. Semanal (%)": var_sem, "Var. Mensual (%)": var_mes,
+                        "Var. Anual (%)": var_ani, "Periodos al Alza": racha, "Nivel": nivel_alerta,
+                    })
+
+                df_prio = pd.DataFrame(filas_prio)
+                df_alertas = df_prio[df_prio["Nivel"].isin(["CRÍTICA", "ALERTA"])]
+
+                # Fila 1: 4 Tarjetas KPI
+                mk1, mk2, mk3, mk4 = st.columns(4)
+                mk1.metric("📅 Última actualización", f_max.strftime("%d/%m/%Y"))
+                mk2.metric("🥕 Productos monitoreados", f"{n_prods}")
+                mk3.metric("🏪 Centrales con información", f"{n_centrales}")
+                mk4.metric("🚨 Alertas activas", f"{len(df_alertas)}", "ALERTA / CRÍTICA")
+
+                # Fila 2: 4 Tarjetas de Ranking Ejecutivo
+                rk1, rk2, rk3, rk4 = st.columns(4)
+                with rk1:
+                    st.markdown("**📈 Mayor incremento semanal**")
+                    for _, r in df_prio.dropna(subset=["Var. Semanal (%)"]).nlargest(3, "Var. Semanal (%)").iterrows():
+                        st.markdown(f"• **{r['Producto']}** (`{r['Var. Semanal (%)']:+.1f}%` · {r['Calidad']})")
+                with rk2:
+                    st.markdown("**🗓️ Mayor incremento mensual**")
+                    for _, r in df_prio.dropna(subset=["Var. Mensual (%)"]).nlargest(3, "Var. Mensual (%)").iterrows():
+                        st.markdown(f"• **{r['Producto']}** (`{r['Var. Mensual (%)']:+.1f}%` · {r['Calidad']})")
+                with rk3:
+                    st.markdown("**📍 Entidades con más alertas**")
+                    prods_alerta = set(df_alertas["Producto"])
+                    top_ent_al = df_mon[df_mon["producto"].isin(prods_alerta)].groupby("entidad")["producto"].nunique().nlargest(3)
+                    for ent_n, cnt_a in top_ent_al.items():
+                        st.markdown(f"• **{ent_n}** ({cnt_a} alertas)")
+                with rk4:
+                    st.markdown("**🔥 Incremento sostenido**")
+                    for _, r in df_prio.nlargest(3, "Periodos al Alza").iterrows():
+                        st.markdown(f"• **{r['Producto']}** ({int(r['Periodos al Alza'])} periodos al alza)")
+
+                # Tabla de Priorización Ejecutiva
+                st.markdown("#### 📋 Priorización Ejecutiva")
+                st.dataframe(
+                    df_prio.sort_values(["Nivel", "Var. Semanal (%)"], ascending=[True, False]).style.format({
+                        "Precio Actual ($/kg)": "${:,.2f}",
+                        "Var. Semanal (%)": "{:+.1f}%",
+                        "Var. Mensual (%)": "{:+.1f}%",
+                        "Var. Anual (%)": "{:+.1f}%",
+                    }, na_rep="—"),
+                    use_container_width=True, hide_index=True, height=320,
+                )
+
+                # Dispersión: Precio vs Variación diaria (%)
+                st.markdown("#### 🔵 Dispersión: Precio vs. Variación Diaria (%)")
+                serie_pc["var_diaria_pct"] = serie_pc.groupby(["producto", "calidad"])["precio_promedio"].pct_change() * 100.0
+                df_disp = serie_pc.dropna(subset=["var_diaria_pct"]).tail(1500)
+                fig_disp = px.scatter(
+                    df_disp, x="precio_promedio", y="var_diaria_pct", hover_name="producto",
+                    hover_data=["calidad", "fecha"], opacity=0.65,
+                    color_discrete_sequence=["#ef4444"],
+                    labels={"precio_promedio": "Precio ($/kg)", "var_diaria_pct": "Variación diaria (%)"},
+                )
+                fig_disp.update_layout(
+                    template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                    margin=dict(l=15, r=15, t=20, b=20), height=340,
+                )
+                st.plotly_chart(fig_disp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="sniim_disp_diaria")
 
         p_c1, p_c2, p_c3, p_c4, p_c5 = st.columns([1.4, 1.1, 1.0, 0.85, 0.85])
         with p_c1:
@@ -3279,3 +3545,208 @@ with tab_balanza:
                             use_container_width=True,
                             key="dl_bal_xlsx",
                         )
+
+with tab_fito:
+    # =============================================================================
+    # 9. SECCIÓN 6: MONITOR FITOSANITARIO MUNICIPAL (GDD + FENOLOGÍA + CLIMA)
+    # =============================================================================
+    st.markdown("---")
+    st.markdown(
+        "<h4 style='color: #d4af37 !important;'>6. Monitor Fitosanitario Municipal (GDD, Humedad Relativa y Ventana Fenológica)</h4>",
+        unsafe_allow_html=True,
+    )
+
+    df_fito_raw = cargar_riesgo_fitosanitario()
+
+    if df_fito_raw.empty:
+        st.info(
+            "ℹ️ Ejecuta `actualizar_riesgo_fitosanitario.py` para generar y subir "
+            "`riesgo_fitosanitario_municipal.parquet` al bucket `agro-datos` en Supabase Storage."
+        )
+    else:
+        fecha_calc_fito = str(df_fito_raw["fecha_calculo"].max()) if "fecha_calculo" in df_fito_raw.columns else "N/D"
+        st.caption(f"🗓️ Último cálculo epidemiológico: **{fecha_calc_fito}** | Motor: Seno Simple (GDD) + Humedad Relativa + Ventana Fenológica SIAP.")
+
+        ft_c1, ft_c2, ft_c3, ft_c4 = st.columns([1.2, 1.1, 1.3, 1.0])
+        with ft_c1:
+            cults_ft = ["Todos"] + sorted(df_fito_raw["cultivo"].dropna().astype(str).unique().tolist())
+            ft_cult_sel = st.selectbox("🌾 Cultivo", cults_ft, key="fito_cult")
+        with ft_c2:
+            ests_ft = ["Todos"] + sorted(df_fito_raw["estado"].dropna().astype(str).unique().tolist())
+            ft_est_sel = st.selectbox("📍 Estado", ests_ft, key="fito_est")
+        with ft_c3:
+            df_ft_tmp = df_fito_raw if ft_cult_sel == "Todos" else df_fito_raw[df_fito_raw["cultivo"] == ft_cult_sel]
+            riesgos_ft = ["Todos"] + sorted(df_ft_tmp["riesgo"].dropna().astype(str).unique().tolist())
+            ft_riesgo_sel = st.selectbox("🐛 Plaga / Enfermedad", riesgos_ft, key="fito_riesgo")
+        with ft_c4:
+            niveles_ft = ["CRÍTICO", "ALTO", "MEDIO", "BAJO"]
+            ft_nivel_sel = st.multiselect("🚨 Nivel de riesgo", niveles_ft, default=["CRÍTICO", "ALTO", "MEDIO"], key="fito_nivel")
+
+        df_ft = df_fito_raw.copy()
+        if ft_cult_sel != "Todos":
+            df_ft = df_ft[df_ft["cultivo"] == ft_cult_sel]
+        if ft_est_sel != "Todos":
+            df_ft = df_ft[df_ft["estado"] == ft_est_sel]
+        if ft_riesgo_sel != "Todos":
+            df_ft = df_ft[df_ft["riesgo"] == ft_riesgo_sel]
+        if ft_nivel_sel:
+            df_ft = df_ft[df_ft["nivel_riesgo"].isin(ft_nivel_sel)]
+
+        if df_ft.empty:
+            st.warning("Sin alertas fitosanitarias para esta combinación de filtros.")
+        else:
+            # KPIs ejecutivos
+            muns_mon = int(df_ft[["estado", "municipio"]].drop_duplicates().shape[0])
+            n_crit_alt = int(df_ft["nivel_riesgo"].isin(["CRÍTICO", "ALTO"]).sum())
+            ha_riesgo = float(
+                df_ft[df_ft["nivel_riesgo"].isin(["CRÍTICO", "ALTO"])]
+                .drop_duplicates(subset=["estado", "municipio", "cultivo"])["sembrada_ha"]
+                .sum()
+            )
+            prom_prog = float(df_ft["progreso_pct"].mean())
+
+            fk1, fk2, fk3, fk4 = st.columns(4)
+            fk1.metric("🏘️ Municipios monitoreados", f"{muns_mon:,}")
+            fk2.metric("🚨 Alertas Críticas / Altas", f"{n_crit_alt:,}")
+            fk3.metric("🌾 Superficie en riesgo alto (ha)", f"{ha_riesgo:,.0f}")
+            fk4.metric("🌡️ Progreso térmico promedio", f"{prom_prog:.1f}%")
+
+            col_map_ft, col_bar_ft = st.columns([1.45, 1.0])
+
+            # 1. Mapa municipal de riesgo (máximo progreso_pct por municipio)
+            with col_map_ft:
+                st.markdown("#### 🗺️ Mapa Municipal de Presión Biológica (% Avance GDD)")
+                if geo_municipios_data is None or geo_estados_data is None:
+                    st.info("No se cargaron los GeoJSON municipales en el repositorio.")
+                else:
+                    def _norm_fito(s):
+                        if not isinstance(s, str):
+                            return ""
+                        n = "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn")
+                        for orig, rep in [
+                            ("veracruz de ignacio de la llave", "veracruz"),
+                            ("coahuila de zaragoza", "coahuila"),
+                            ("michoacan de ocampo", "michoacan"),
+                            ("estado de mexico", "mexico"),
+                        ]:
+                            n = n.replace(orig, rep)
+                        return n.strip()
+
+                    df_ft_map = (
+                        df_ft.sort_values("progreso_pct", ascending=False)
+                        .drop_duplicates(subset=["estado", "municipio"])
+                        .copy()
+                    )
+                    df_ft_map["estado_limpio"] = df_ft_map["estado"].apply(_norm_fito)
+
+                    mapa_est_cve = {
+                        (f["properties"].get("CVEGEO") or f["properties"].get("CVE_ENT")): (
+                            f["properties"].get("NOMGEO") or f["properties"].get("NOM_ENT")
+                        )
+                        for f in geo_estados_data["features"]
+                    }
+                    geo_recs_ft = []
+                    for f in geo_municipios_data["features"]:
+                        cve_e = f["properties"].get("CVE_ENT") or f["properties"].get("CVEGEO", "")[:2]
+                        geo_recs_ft.append({
+                            "id": f["id"],
+                            "municipio": f["properties"].get("NOMGEO", ""),
+                            "estado_limpio": _norm_fito(mapa_est_cve.get(cve_e, "")),
+                        })
+
+                    df_plot_ft = pd.merge(
+                        pd.DataFrame(geo_recs_ft),
+                        df_ft_map,
+                        on=["municipio", "estado_limpio"],
+                        how="left",
+                    )
+                    df_plot_ft["progreso_pct"] = df_plot_ft["progreso_pct"].fillna(0.0)
+                    df_plot_ft["riesgo"] = df_plot_ft["riesgo"].fillna("Sin alerta")
+                    df_plot_ft["nivel_riesgo"] = df_plot_ft["nivel_riesgo"].fillna("SIN DATO")
+
+                    fig_ft_map = px.choropleth(
+                        df_plot_ft,
+                        geojson=geo_municipios_data,
+                        locations="id",
+                        color="progreso_pct",
+                        color_continuous_scale=[
+                            [0.00, "#1e293b"],
+                            [0.25, "#22c55e"],
+                            [0.55, "#facc15"],
+                            [0.80, "#f97316"],
+                            [1.00, "#ef4444"],
+                        ],
+                        range_color=(0, 100),
+                        hover_name="municipio",
+                        hover_data={
+                            "progreso_pct": ":.1f",
+                            "riesgo": True,
+                            "nivel_riesgo": True,
+                            "id": False,
+                        },
+                    )
+                    fig_ft_map.update_traces(marker_line_width=0.1, marker_line_color="rgba(255,255,255,0.15)")
+                    fig_ft_map.update_geos(
+                        visible=False, projection_type="mercator",
+                        lonaxis_range=[-118.5, -86.0], lataxis_range=[14.0, 33.2], bgcolor="rgba(0,0,0,0)",
+                    )
+                    fig_ft_map.update_layout(
+                        height=460, margin=dict(l=5, r=5, t=10, b=5),
+                        paper_bgcolor="#0b1325", plot_bgcolor="#0b1325", font=dict(color="#ffffff"),
+                        coloraxis_colorbar=dict(title="% GDD", len=0.75, thickness=12),
+                    )
+                    st.plotly_chart(fig_ft_map, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="fito_mapa_mun")
+
+            # 2. Top 15 alertas por municipio
+            with col_bar_ft:
+                st.markdown("#### 🔥 Top 15 Alertas Activas")
+                df_top_ft = df_ft.sort_values("progreso_pct", ascending=False).head(15).copy()
+                df_top_ft["etq"] = df_top_ft["municipio"].astype(str) + " · " + df_top_ft["riesgo"].astype(str).str.slice(0, 18)
+
+                fig_ft_bar = px.bar(
+                    df_top_ft, x="progreso_pct", y="etq", color="nivel_riesgo", orientation="h",
+                    text_auto=".1f",
+                    color_discrete_map={"CRÍTICO": "#ef4444", "ALTO": "#f97316", "MEDIO": "#facc15", "BAJO": "#22c55e"},
+                    labels={"progreso_pct": "Avance GDD (%)", "etq": "", "nivel_riesgo": "Nivel"},
+                )
+                fig_ft_bar.update_layout(
+                    template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                    yaxis=dict(autorange="reversed"), xaxis=dict(range=[0, 108]),
+                    legend=dict(orientation="h", y=1.06), margin=dict(l=10, r=20, t=25, b=15), height=460,
+                )
+                st.plotly_chart(fig_ft_bar, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="fito_top_bar")
+
+            # 3. Tabla detallada y descarga
+            st.markdown("#### 📋 Detalle de Alertas Fitosanitarias por Municipio")
+            cols_ver_ft = [
+                "estado", "municipio", "cultivo", "etapa_fenologica", "riesgo", "tipo",
+                "nivel_riesgo", "progreso_pct", "gdd_acumulado", "gdd_meta", "generacion_est", "sembrada_ha",
+            ]
+            cols_presentes_ft = [c for c in cols_ver_ft if c in df_ft.columns]
+            st.dataframe(
+                df_ft[cols_presentes_ft].sort_values("progreso_pct", ascending=False).style.format({
+                    "progreso_pct": "{:.1f}%",
+                    "gdd_acumulado": "{:,.1f}",
+                    "sembrada_ha": "{:,.0f}",
+                }),
+                use_container_width=True, hide_index=True, height=360,
+            )
+
+            dl_f1, dl_f2 = st.columns(2)
+            with dl_f1:
+                st.download_button(
+                    "⬇️ Descargar Alertas (CSV)",
+                    data=df_ft[cols_presentes_ft].to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"alertas_fitosanitarias_{fecha_calc_fito}.csv",
+                    mime="text/csv", use_container_width=True, key="dl_fito_csv",
+                )
+            with dl_f2:
+                xlsx_fito = df_a_excel_bytes(df_ft[cols_presentes_ft], "Alertas_Fitosanitarias")
+                if xlsx_fito:
+                    st.download_button(
+                        "⬇️ Descargar Alertas (Excel)",
+                        data=xlsx_fito,
+                        file_name=f"alertas_fitosanitarias_{fecha_calc_fito}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True, key="dl_fito_xlsx",
+                    )

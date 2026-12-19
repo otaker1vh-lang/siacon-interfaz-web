@@ -205,4 +205,111 @@ def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
         diff_col = df_out.groupby(llave_serie, observed=True)[col].diff()
         df_out[f"{col}_mes_real"] = diff_col.fillna(df_out[col]).clip(lower=0.0)
 
-    return df_out
+    return df_out   
+
+COLORES_FENOLOGIA = {
+    "Siembra / Emergencia": "#A5D6A7",
+    "Desarrollo Vegetativo": "#4CAF50",
+    "Floración / Llenado": "#FACC15",
+    "Cosecha Activa": "#F97316",
+    "Cierre de Cosecha": "#8D6E63",
+    "Sin Actividad": "#334155",
+}
+
+
+def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str = "anio_agricola") -> pd.DataFrame:
+    """
+    Estima indirectamente el ciclo productivo y la ventana fenológica por municipio
+    usando exclusivamente los datos reales de siembra y cosecha mensual del SIAP.
+    """
+    if df_av_calc.empty:
+        return pd.DataFrame()
+
+    df_w = df_av_calc[df_av_calc["mes_idx_agricola"].between(1, 18)].copy()
+    if df_w.empty:
+        return pd.DataFrame()
+
+    grp_cols = [col_anio, "estado", "municipio", "cultivo"]
+    agg_m = (
+        df_w.groupby(grp_cols + ["mes_idx_agricola"], observed=True, as_index=False)[
+            ["sembrada_mes_real", "cosechada_mes_real", "produccion_mes_real", "sembrada", "cosechada", "siniestrada", "produccion"]
+        ]
+        .sum()
+    )
+
+    filas = []
+    for keys, g in agg_m.groupby(grp_cols, observed=True):
+        anio_v, est_v, mun_v, cult_v = keys
+        g = g.sort_values("mes_idx_agricola")
+
+        s_tot = float(g["sembrada"].max())
+        c_tot = float(g["cosechada"].max())
+        sin_tot = float(g["siniestrada"].max())
+        p_tot = float(g["produccion"].max())
+        if s_tot <= 0 and p_tot <= 0:
+            continue
+
+        g_s = g[g["sembrada_mes_real"] > 0]
+        g_c = g[g["cosechada_mes_real"] > 0]
+
+        ini_s = int(g_s["mes_idx_agricola"].min()) if not g_s.empty else None
+        fin_s = int(g_s["mes_idx_agricola"].max()) if not g_s.empty else None
+        mes_pond_s = (
+            float((g_s["mes_idx_agricola"] * g_s["sembrada_mes_real"]).sum() / g_s["sembrada_mes_real"].sum())
+            if not g_s.empty and g_s["sembrada_mes_real"].sum() > 0 else None
+        )
+
+        ini_c = int(g_c["mes_idx_agricola"].min()) if not g_c.empty else None
+        fin_c = int(g_c["mes_idx_agricola"].max()) if not g_c.empty else None
+        mes_pond_c = (
+            float((g_c["mes_idx_agricola"] * g_c["cosechada_mes_real"]).sum() / g_c["cosechada_mes_real"].sum())
+            if not g_c.empty and g_c["cosechada_mes_real"].sum() > 0 else None
+        )
+
+        duracion_meses = (
+            round(max(0.5, mes_pond_c - mes_pond_s), 1)
+            if (mes_pond_s is not None and mes_pond_c is not None and mes_pond_c >= mes_pond_s)
+            else None
+        )
+
+        # Etapa actual al último mes reportado del municipio en ese año
+        ult = g.iloc[-1]
+        mes_ult = int(ult["mes_idx_agricola"])
+        pct_cosecha = (float(ult["cosechada"]) / s_tot * 100.0) if s_tot > 0 else 0.0
+        pct_siniestro = (sin_tot / s_tot * 100.0) if s_tot > 0 else 0.0
+        rendimiento = (p_tot / c_tot) if c_tot > 0 else 0.0
+
+        if pct_cosecha >= 85.0:
+            etapa = "Cierre de Cosecha"
+        elif pct_cosecha > 0.0:
+            etapa = "Cosecha Activa"
+        elif float(ult["sembrada_mes_real"]) > 0:
+            etapa = "Siembra / Emergencia"
+        elif ini_s is not None and ini_c is not None and ini_c > ini_s:
+            punto_medio = ini_s + (ini_c - ini_s) / 2.0
+            etapa = "Desarrollo Vegetativo" if mes_ult < punto_medio else "Floración / Llenado"
+        elif s_tot > 0:
+            etapa = "Desarrollo Vegetativo"
+        else:
+            etapa = "Sin Actividad"
+
+        filas.append({
+            "anio": int(anio_v),
+            "estado": est_v,
+            "municipio": mun_v,
+            "cultivo": cult_v,
+            "ini_siembra": ini_s,
+            "fin_siembra": fin_s,
+            "ini_cosecha": ini_c,
+            "fin_cosecha": fin_c,
+            "duracion_ciclo_meses": duracion_meses,
+            "etapa_actual": etapa,
+            "sembrada_max": s_tot,
+            "cosechada_max": c_tot,
+            "produccion_max": p_tot,
+            "avance_cosecha_pct": round(pct_cosecha, 1),
+            "siniestralidad_pct": round(pct_siniestro, 1),
+            "rendimiento_ton_ha": round(rendimiento, 2),
+        })
+
+    return pd.DataFrame(filas)

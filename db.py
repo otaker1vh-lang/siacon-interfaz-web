@@ -537,3 +537,61 @@ def cargar_avance_agricola() -> pd.DataFrame:
             if c in df_av.columns:
                 df_av[c] = pd.to_numeric(df_av[c], errors="coerce").fillna(0.0)
     return df_av
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def cargar_resumen_ejecutivo_sniim(fuente: str) -> pd.DataFrame:
+    """Trae los últimos 370 días de SNIIM (solo kg) para calcular el Monitor Nacional."""
+    if fuente == "supabase":
+        conn = get_connection()
+        q = """
+            SELECT fecha, producto, calidad, entidad, central_abasto, precio_promedio
+            FROM sniim_precios
+            WHERE fecha >= (SELECT MAX(fecha) - INTERVAL '370 days' FROM sniim_precios)
+              AND (LOWER(unidad) LIKE '%kilo%' OR LOWER(unidad) = 'kg')
+        """
+        df = conn.query(q)
+    else:
+        df = pd.read_csv("sniim_estandarizado.csv")
+        df = df[df["unidad"].astype(str).str.lower().str.contains("kilo|kg", na=False)]
+
+    if not df.empty:
+        df["fecha"] = pd.to_datetime(df["fecha"], errors="coerce")
+        df["precio_promedio"] = pd.to_numeric(df["precio_promedio"], errors="coerce")
+        df = df.dropna(subset=["fecha", "precio_promedio"])
+    return df
+
+RIESGO_FITO_PARQUET_URL = os.getenv(
+    "RIESGO_FITO_PARQUET_URL",
+    "https://nnvbgnshoogwljnedlch.supabase.co/storage/v1/object/public/agro-datos/riesgo_fitosanitario_municipal.parquet",
+)
+
+
+@st.cache_data(ttl=21600, show_spinner=False)
+def cargar_riesgo_fitosanitario() -> pd.DataFrame:
+    """Descarga el Parquet de riesgo fitosanitario municipal (GDD + HR) desde Supabase Storage."""
+    url = RIESGO_FITO_PARQUET_URL
+    try:
+        if "RIESGO_FITO_PARQUET_URL" in st.secrets:
+            url = st.secrets["RIESGO_FITO_PARQUET_URL"]
+    except Exception:
+        pass
+
+    df_f = pd.DataFrame()
+    if url:
+        try:
+            resp = requests.get(url, timeout=60)
+            resp.raise_for_status()
+            df_f = pd.read_parquet(io.BytesIO(resp.content))
+        except Exception:
+            pass
+
+    if df_f.empty and os.path.exists("riesgo_fitosanitario_municipal.parquet"):
+        df_f = pd.read_parquet("riesgo_fitosanitario_municipal.parquet")
+    elif df_f.empty and os.path.exists("data/riesgo_fitosanitario_municipal.parquet"):
+        df_f = pd.read_parquet("data/riesgo_fitosanitario_municipal.parquet")
+
+    if not df_f.empty:
+        for c in ("gdd_acumulado", "progreso_pct", "sembrada_ha"):
+            if c in df_f.columns:
+                df_f[c] = pd.to_numeric(df_f[c], errors="coerce").fillna(0.0)
+    return df_f
