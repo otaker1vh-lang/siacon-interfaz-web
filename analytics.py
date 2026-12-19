@@ -162,33 +162,47 @@ def clasificar_subsector_agro(capitulo: str) -> str:
     # Capítulos 02 (carnes procesadas/cortes), 11, 15 a 24
     return "Agroindustrial"
 
-ORDEN_MES_POR_CICLO = {
-    "Otoño-Invierno": {10: 1, 11: 2, 12: 3, 1: 4, 2: 5, 3: 6, 4: 7, 5: 8, 6: 9, 7: 10, 8: 11, 9: 12},
-    "Primavera-Verano": {4: 1, 5: 2, 6: 3, 7: 4, 8: 5, 9: 6, 10: 7, 11: 8, 12: 9, 1: 10, 2: 11, 3: 12},
-    "Perennes": {m: m for m in range(1, 13)},
+MESES_CORTO = {
+    1: "Ene", 2: "Feb", 3: "Mar", 4: "Abr", 5: "May", 6: "Jun",
+    7: "Jul", 8: "Ago", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dic",
+}
+
+ETIQUETAS_18_MESES = {
+    1: "Oct (t-1)", 2: "Nov (t-1)", 3: "Dic (t-1)",
+    4: "Ene", 5: "Feb", 6: "Mar", 7: "Abr", 8: "May", 9: "Jun",
+    10: "Jul", 11: "Ago", 12: "Sep", 13: "Oct", 14: "Nov", 15: "Dic",
+    16: "Ene (t+1)", 17: "Feb (t+1)", 18: "Mar (t+1)",
 }
 
 
 def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
     """
     Calcula el incremento mensual real (delta mes a mes) a partir de los datos
-    acumulados del SIAP, respetando el orden del calendario agrícola por ciclo.
+    acumulados del SIAP, respetando la secuencia cronológica de 18 meses del
+    Año Agrícola (Oct t-1 a Mar t+1): Nov - Oct, Ene - Dic, ..., Mar(t+1) - Feb(t+1).
     """
     if df_avance.empty:
         return df_avance.copy()
 
     df_out = df_avance.copy()
-    df_out["orden_ciclo"] = df_out.apply(
-        lambda r: ORDEN_MES_POR_CICLO.get(str(r["ciclo"]), ORDEN_MES_POR_CICLO["Perennes"]).get(int(r["mes"]), int(r["mes"])),
-        axis=1,
+
+    if "anio_reporte" not in df_out.columns:
+        df_out["anio_reporte"] = df_out["anio"]
+    if "anio_agricola" not in df_out.columns:
+        df_out["anio_agricola"] = df_out["anio_reporte"]
+
+    # Índice de 1 a 18 dentro del Año Agrícola
+    dif_anio = df_out["anio_reporte"].astype(int) - df_out["anio_agricola"].astype(int)
+    df_out["mes_idx_agricola"] = (dif_anio * 12) + df_out["mes"].astype(int) + 3
+    df_out["mes_etiqueta_agricola"] = df_out["mes_idx_agricola"].map(ETIQUETAS_18_MESES).fillna(
+        df_out["mes"].map(MESES_CORTO)
     )
 
-    llave_serie = ["anio", "cultivo", "ciclo", "modalidad", "estado", "municipio"]
-    df_out = df_out.sort_values(llave_serie + ["orden_ciclo"]).reset_index(drop=True)
+    llave_serie = ["anio_agricola", "cultivo", "ciclo", "modalidad", "estado", "municipio"]
+    df_out = df_out.sort_values(llave_serie + ["anio_reporte", "mes"]).reset_index(drop=True)
 
     for col in ["sembrada", "cosechada", "siniestrada", "produccion"]:
         diff_col = df_out.groupby(llave_serie, observed=True)[col].diff()
-        # El primer mes reportado del ciclo conserva su valor inicial; ajustes negativos a la baja se acotan a 0
         df_out[f"{col}_mes_real"] = diff_col.fillna(df_out[col]).clip(lower=0.0)
 
     return df_out

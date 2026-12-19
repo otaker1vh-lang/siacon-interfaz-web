@@ -20,6 +20,7 @@ from analytics import (
     df_a_excel_bytes,
     pronosticar_holt_amortiguado,
     calcular_avance_mensual_real,
+    ETIQUETAS_18_MESES,
 )
 from db import (
     cargar_catalogos_siacon,
@@ -2969,9 +2970,24 @@ else:
         st.warning("Sin registros de avance agrícola para los filtros seleccionados.")
     else:
         df_av_calc = calcular_avance_mensual_real(df_av_f)
-        anios_av_disp = sorted(df_av_calc["anio"].dropna().unique().astype(int).tolist())
 
-        # Selector de modo: Acumulado vs Mensual Real
+        # Selector de calendario: Año Agrícola (18 meses) vs Año Ordinario (12 meses)
+        tipo_calendario_av = st.radio(
+            "🗓️ Tipo de calendario",
+            [
+                "🌾 Año Agrícola (18 meses: Oct t-1 → Mar t+1)",
+                "📆 Año Ordinario (12 meses: Ene → Dic)",
+            ],
+            horizontal=True,
+            key="av_tipo_calendario",
+        )
+        es_agricola = tipo_calendario_av.startswith("🌾")
+        col_anio_av = "anio_agricola" if es_agricola else "anio_reporte"
+        etiqueta_anio_av = "Año Agrícola" if es_agricola else "Año Ordinario"
+
+        anios_av_disp = sorted(df_av_calc[col_anio_av].dropna().unique().astype(int).tolist())
+
+        # Selector de modo: Mensual Real vs Acumulado
         av_m1, av_m2, av_m3, av_m4 = st.columns([1.6, 1.0, 1.0, 1.1])
         with av_m1:
             modo_calculo_av = st.radio(
@@ -2992,26 +3008,42 @@ else:
         col_val_activa = col_real if modo_calculo_av.startswith("📆") else col_acum
 
         tab_av_ev, tab_av_comp = st.tabs([
-            "📈 Evolución Temporal con Desglose Sankey por Año",
-            "📅 Comparativa Mensual y Acumulado por Año Agrícola",
+            f"📈 Evolución Temporal con Desglose Sankey ({etiqueta_anio_av})",
+            f"📅 Comparativa Mensual y Acumulado ({etiqueta_anio_av})",
         ])
 
         # ---------------------------------------------------------------------
         # TAB 1: EVOLUCIÓN TEMPORAL CON DESGLOSE SANKEY POR AÑO
         # ---------------------------------------------------------------------
         with tab_av_ev:
-            mes_corte_ev = st.selectbox(
-                "📆 Mes de corte para la serie anual (compara todos los años al mismo mes)",
-                options=list(MESES_AV.keys()),
-                index=int(df_av_calc["mes"].max()) - 1,
-                format_func=lambda m: f"Corte a {MESES_AV[m]}",
-                key="av_mes_corte_ev",
-            )
+            if es_agricola:
+                meses_validos_idx = sorted(
+                    [int(m) for m in df_av_calc["mes_idx_agricola"].dropna().unique() if 1 <= int(m) <= 18]
+                )
+                if not meses_validos_idx:
+                    meses_validos_idx = list(range(1, 19))
+                mes_corte_ev = st.selectbox(
+                    "📆 Mes de corte del Año Agrícola (compara todos los años agrícolas al mismo mes)",
+                    options=meses_validos_idx,
+                    index=len(meses_validos_idx) - 1,
+                    format_func=lambda m: f"Mes {m}: {ETIQUETAS_18_MESES.get(m, str(m))}",
+                    key="av_mes_corte_ev_ag",
+                )
+                df_av_corte = df_av_calc[df_av_calc["mes_idx_agricola"] == mes_corte_ev].copy()
+            else:
+                mes_corte_ev = st.selectbox(
+                    "📆 Mes de corte del Año Ordinario (compara todos los años al mismo mes)",
+                    options=list(MESES_AV.keys()),
+                    index=int(df_av_calc["mes"].max()) - 1,
+                    format_func=lambda m: f"Corte a {MESES_AV[m]}",
+                    key="av_mes_corte_ev_ord",
+                )
+                df_av_corte = df_av_calc[df_av_calc["mes"] == mes_corte_ev].copy()
 
-            df_av_corte = df_av_calc[df_av_calc["mes"] == mes_corte_ev].copy()
             df_av_anual = (
-                df_av_corte.groupby("anio", as_index=False)[col_val_activa]
+                df_av_corte.groupby(col_anio_av, as_index=False)[col_val_activa]
                 .sum()
+                .rename(columns={col_anio_av: "anio"})
                 .sort_values("anio")
             )
 
@@ -3047,7 +3079,7 @@ else:
                             color=["#facc15" if int(a) in anios_sk_av else "#22c55e" for a in df_av_anual["anio"]],
                             line=dict(width=1.2, color="#ffffff"),
                         ),
-                        hovertemplate="Año %{x}<br>%{y:,.2f} " + unidad_av + "<extra></extra>",
+                        hovertemplate=etiqueta_anio_av + " %{x}<br>%{y:,.2f} " + unidad_av + "<extra></extra>",
                     )
                 )
             else:
@@ -3065,7 +3097,7 @@ else:
                             color=["#ffffff" if int(a) in anios_sk_av else "#22c55e" for a in df_av_anual["anio"]],
                             line=dict(width=2, color="#22c55e"),
                         ),
-                        hovertemplate="Año %{x}<br>%{y:,.2f} " + unidad_av + "<extra></extra>",
+                        hovertemplate=etiqueta_anio_av + " %{x}<br>%{y:,.2f} " + unidad_av + "<extra></extra>",
                     )
                 )
 
@@ -3090,7 +3122,7 @@ else:
                 half_w_a = 0.14 if len(anios_sk_av) == 2 else 0.18
 
                 for yr_s in sorted(anios_sk_av):
-                    df_ya = df_av_corte[(df_av_corte["anio"] == yr_s) & (df_av_corte[col_val_activa] > 0)].copy()
+                    df_ya = df_av_corte[(df_av_corte[col_anio_av] == yr_s) & (df_av_corte[col_val_activa] > 0)].copy()
                     if df_ya.empty:
                         continue
                     top_e_a = df_ya.groupby("estado")[col_val_activa].sum().nlargest(top_est_av).index
@@ -3135,7 +3167,7 @@ else:
                             node=dict(
                                 pad=8, thickness=12, line=dict(color="#0b1325", width=0.6),
                                 label=lbl_a, color=col_a,
-                                hovertemplate=f"Año {yr_s}<br>" + "%{label}<br>%{value:,.2f} " + unidad_av + "<extra></extra>",
+                                hovertemplate=f"{etiqueta_anio_av} {yr_s}<br>" + "%{label}<br>%{value:,.2f} " + unidad_av + "<extra></extra>",
                             ),
                             link=dict(
                                 source=[idx_a[s] for s in lks_a["src"]],
@@ -3151,7 +3183,7 @@ else:
                 plot_bgcolor="#0b1325",
                 paper_bgcolor="#0b1325",
                 font=dict(color="#ffffff", size=11),
-                xaxis=dict(title="Año Agrícola", dtick=1, showgrid=False),
+                xaxis=dict(title=etiqueta_anio_av, dtick=1, showgrid=False),
                 yaxis=dict(title=f"<b>{av_metrica_lbl}</b>", domain=y_dom_av, showgrid=False),
                 margin=dict(l=20, r=20, t=30, b=20),
                 height=680 if tiene_sk_av else 440,
@@ -3159,36 +3191,44 @@ else:
             st.plotly_chart(fig_av, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_evolucion_sankey")
 
         # ---------------------------------------------------------------------
-        # TAB 2: COMPARATIVA MENSUAL REAL VS ACUMULADO POR AÑO AGRÍCOLA
+        # TAB 2: COMPARATIVA MENSUAL REAL VS ACUMULADO
         # ---------------------------------------------------------------------
         with tab_av_comp:
             anios_comp_av = st.multiselect(
-                "📅 Años agrícolas a comparar",
+                f"📅 {etiqueta_anio_av}s a comparar",
                 options=anios_av_disp,
                 default=anios_av_disp[-3:] if len(anios_av_disp) >= 3 else anios_av_disp,
                 key="av_anios_comp",
             )
-            df_av_m = df_av_calc[df_av_calc["anio"].isin(anios_comp_av)].copy()
+            df_av_m = df_av_calc[df_av_calc[col_anio_av].isin(anios_comp_av)].copy()
 
             if df_av_m.empty:
-                st.info("Selecciona al menos un año agrícola.")
+                st.info(f"Selecciona al menos un {etiqueta_anio_av.lower()}.")
             else:
+                if es_agricola:
+                    df_av_m = df_av_m[df_av_m["mes_idx_agricola"].between(1, 18)].copy()
+                    col_m_ord = "mes_idx_agricola"
+                    mapa_m_lbl = ETIQUETAS_18_MESES
+                else:
+                    col_m_ord = "mes"
+                    mapa_m_lbl = MESES_AV
+
                 df_m_agg = (
-                    df_av_m.groupby(["anio", "mes"], as_index=False)[[col_real, col_acum]]
+                    df_av_m.groupby([col_anio_av, col_m_ord], as_index=False)[[col_real, col_acum]]
                     .sum()
-                    .sort_values(["anio", "mes"])
+                    .sort_values([col_anio_av, col_m_ord])
                 )
-                df_m_agg["mes_nom"] = df_m_agg["mes"].map(MESES_AV)
-                df_m_agg["anio_str"] = df_m_agg["anio"].astype(str)
-                orden_m_graf = [MESES_AV[m] for m in sorted(df_m_agg["mes"].unique())]
+                df_m_agg["mes_nom"] = df_m_agg[col_m_ord].map(mapa_m_lbl)
+                df_m_agg["anio_str"] = df_m_agg[col_anio_av].astype(str)
+                orden_m_graf = [mapa_m_lbl[m] for m in sorted(df_m_agg[col_m_ord].unique())]
 
                 c_g1, c_g2 = st.columns(2)
                 with c_g1:
-                    st.markdown(f"#### 📆 {av_metrica_lbl} — Mensual Real (sin acumular)")
+                    st.markdown(f"#### 📆 {av_metrica_lbl} — Mensual Real (incremento del mes)")
                     fig_mr = px.bar(
                         df_m_agg, x="mes_nom", y=col_real, color="anio_str", barmode="group",
                         category_orders={"mes_nom": orden_m_graf},
-                        labels={"mes_nom": "Mes", col_real: f"Real del mes ({unidad_av})", "anio_str": "Año"},
+                        labels={"mes_nom": "Mes", col_real: f"Real del mes ({unidad_av})", "anio_str": etiqueta_anio_av},
                     )
                     fig_mr.update_layout(
                         template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
@@ -3201,7 +3241,7 @@ else:
                     fig_ac = px.line(
                         df_m_agg, x="mes_nom", y=col_acum, color="anio_str", markers=True,
                         category_orders={"mes_nom": orden_m_graf},
-                        labels={"mes_nom": "Mes", col_acum: f"Acumulado ({unidad_av})", "anio_str": "Año"},
+                        labels={"mes_nom": "Mes", col_acum: f"Acumulado ({unidad_av})", "anio_str": etiqueta_anio_av},
                     )
                     fig_ac.update_layout(
                         template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
@@ -3211,10 +3251,10 @@ else:
                     st.plotly_chart(fig_ac, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_acumulado_curva")
 
                 st.dataframe(
-                    df_m_agg[["mes_nom", "anio", col_real, col_acum]]
+                    df_m_agg[["mes_nom", col_anio_av, col_real, col_acum]]
                     .rename(columns={
                         "mes_nom": "Mes",
-                        "anio": "Año Agrícola",
+                        col_anio_av: etiqueta_anio_av,
                         col_real: f"Mensual Real ({unidad_av})",
                         col_acum: f"Acumulado ({unidad_av})",
                     })
