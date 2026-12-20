@@ -1735,6 +1735,34 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
         else:
             df_av_calc = calcular_avance_mensual_real(df_av_f)
 
+            # Contrato de columnas para el módulo fenológico. Algunas versiones anteriores
+            # de analytics.py sólo exponían la columna histórica *_mes_real; no asumir
+            # que las columnas nuevas existen sin comprobarlo. Los faltantes permanecen
+            # como NaN (nunca como cero) para no inventar superficie sembrada.
+            columnas_siembra_feno = (
+                "sembrada_mes_real_agricola",
+                "sembrada_mes_real_calendario",
+            )
+            columna_legacy_siembra = "sembrada_mes_real"
+            columnas_agregadas = []
+            for _col_feno in columnas_siembra_feno:
+                if _col_feno not in df_av_calc.columns:
+                    # La columna histórica corresponde al calendario agrícola; no
+                    # reutilizarla para el calendario ordinario porque cambiaría su significado.
+                    if _col_feno == "sembrada_mes_real_agricola" and columna_legacy_siembra in df_av_calc.columns:
+                        df_av_calc[_col_feno] = pd.to_numeric(
+                            df_av_calc[columna_legacy_siembra], errors="coerce"
+                        )
+                    else:
+                        df_av_calc[_col_feno] = np.nan
+                    columnas_agregadas.append(_col_feno)
+            if columnas_agregadas and not df_av_calc.empty:
+                st.warning(
+                    "Se detectó una versión de cálculo sin todas las columnas mensuales "
+                    "esperadas. Se conservarán como dato no disponible (sin convertirlo "
+                    "a cero). Verifica que app.py y analytics.py pertenezcan a la misma versión."
+                )
+
             # Selector de calendario: Año Agrícola (18 meses) vs Año Ordinario (12 meses)
             tipo_calendario_av = st.radio(
                 "🗓️ Tipo de calendario",
