@@ -1765,133 +1765,133 @@ with tab_avance:
 
                 df_feno_anio = df_av_calc[df_av_calc[col_anio_av] == anio_feno_sel].copy()
 
-            # 1. Gráfica horizontal: Municipios que siembran en el mes específico
-            df_siem_mes = (
-                df_feno_anio[(df_feno_anio["mes_idx_agricola"] == mes_feno_sel) & (df_feno_anio["sembrada_mes_real"] > 0)]
-                .groupby(["estado", "municipio"], observed=True, as_index=False)["sembrada_mes_real"]
-                .sum()
-                .sort_values("sembrada_mes_real", ascending=False)
-                .head(top_n_mun_feno)
-            )
-            df_siem_mes["etiqueta"] = df_siem_mes["municipio"].astype(str) + " (" + df_siem_mes["estado"].astype(str).str[:4] + ".)"
-
-            g_m1, g_m2 = st.columns(2)
-            with g_m1:
-                st.markdown(f"#### 🚜 Municipios que siembran en {ETIQUETAS_18_MESES.get(mes_feno_sel)} ({anio_feno_sel})")
-                if df_siem_mes.empty:
-                    st.info("Sin siembras registradas en este mes específico.")
-                else:
-                    fig_hm = px.bar(
-                        df_siem_mes, x="sembrada_mes_real", y="etiqueta", color="estado",
-                        orientation="h", text_auto=",.0f",
-                        labels={"sembrada_mes_real": "Superficie sembrada en el mes (ha)", "etiqueta": "Municipio"},
-                    )
-                    fig_hm.update_layout(
-                        template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                        yaxis=dict(autorange="reversed"), margin=dict(l=10, r=30, t=20, b=20), height=420,
-                    )
-                    st.plotly_chart(fig_hm, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mun_siembra_mes")
-
-            # 2. Comparativa en porcentaje: % Siembra vs % Producción por mes
-            with g_m2:
-                st.markdown(f"#### ⚖️ Distribución % Mensual: Siembra vs. Producción ({anio_feno_sel})")
-                df_pct_sp = (
-                    df_feno_anio[df_feno_anio["mes_idx_agricola"].between(1, 18)]
-                    .groupby("mes_idx_agricola", as_index=False)[["sembrada_mes_real", "produccion_mes_real"]]
+                # 1. Gráfica horizontal: Municipios que siembran en el mes específico
+                df_siem_mes = (
+                    df_feno_anio[(df_feno_anio["mes_idx_agricola"] == mes_feno_sel) & (df_feno_anio["sembrada_mes_real"] > 0)]
+                    .groupby(["estado", "municipio"], observed=True, as_index=False)["sembrada_mes_real"]
                     .sum()
-                    .sort_values("mes_idx_agricola")
+                    .sort_values("sembrada_mes_real", ascending=False)
+                    .head(top_n_mun_feno)
                 )
-                tot_s = df_pct_sp["sembrada_mes_real"].sum()
-                tot_p = df_pct_sp["produccion_mes_real"].sum()
-                df_pct_sp["pct_siembra"] = (df_pct_sp["sembrada_mes_real"] / tot_s * 100.0) if tot_s > 0 else 0.0
-                df_pct_sp["pct_produccion"] = (df_pct_sp["produccion_mes_real"] / tot_p * 100.0) if tot_p > 0 else 0.0
-                df_pct_sp["mes_lbl"] = df_pct_sp["mes_idx_agricola"].map(ETIQUETAS_18_MESES)
-
-                fig_sp = go.Figure()
-                fig_sp.add_trace(go.Bar(x=df_pct_sp["mes_lbl"], y=df_pct_sp["pct_siembra"], name="% Siembra mensual", marker_color="#4CAF50"))
-                fig_sp.add_trace(go.Scatter(x=df_pct_sp["mes_lbl"], y=df_pct_sp["pct_produccion"], name="% Producción mensual", mode="lines+markers", line=dict(color="#F97316", width=3)))
-                fig_sp.update_layout(
-                    template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                    yaxis=dict(title="% del total anual", ticksuffix="%"), hovermode="x unified",
-                    legend=dict(orientation="h", y=1.08), margin=dict(l=10, r=10, t=25, b=20), height=420,
-                )
-                st.plotly_chart(fig_sp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_pct_siembra_prod")
-
-            # 3. Diagrama de Gantt Fenológico Interactivo (derivado de datos reales)
-            st.markdown(f"#### 🗓️ Diagrama de Gantt Fenológico por Municipio ({anio_feno_sel} — sin datos inventados)")
-            df_ciclo = calcular_ciclo_y_fenologia_municipal(df_feno_anio, col_anio=col_anio_av)
-            if df_ciclo.empty:
-                st.info("Sin suficientes registros para construir el Gantt fenológico.")
-            else:
-                df_ciclo_top = df_ciclo.sort_values("sembrada_max", ascending=False).head(top_n_mun_feno).copy()
-                df_ciclo_top["etiqueta"] = df_ciclo_top["municipio"].astype(str) + " (" + df_ciclo_top["estado"].astype(str).str[:4] + ".)"
-
-                fig_gantt = go.Figure()
-                leyenda_usada = set()
-
-                for _, r in df_ciclo_top.iterrows():
-                    mun_lbl = r["etiqueta"]
-                    s1, s2 = r["ini_siembra"], r["fin_siembra"]
-                    c1, c2 = r["ini_cosecha"], r["fin_cosecha"]
-
-                    segmentos = []
-                    if pd.notna(s1) and pd.notna(s2):
-                        segmentos.append(("Siembra / Emergencia", s1, max(s2, s1) + 0.8))
-                    if pd.notna(s1) and pd.notna(c1) and c1 > s1:
-                        mid = s1 + (c1 - s1) / 2.0
-                        segmentos.append(("Desarrollo Vegetativo", s1 + 0.8, mid))
-                        segmentos.append(("Floración / Llenado", mid, c1))
-                    if pd.notna(c1) and pd.notna(c2):
-                        segmentos.append(("Cosecha Activa", c1, max(c2, c1) + 0.8))
-
-                    for etapa_nom, ini_x, fin_x in segmentos:
-                        if fin_x <= ini_x:
-                            continue
-                        mostrar_leg = etapa_nom not in leyenda_usada
-                        leyenda_usada.add(etapa_nom)
-                        fig_gantt.add_trace(
-                            go.Bar(
-                                y=[mun_lbl],
-                                x=[fin_x - ini_x],
-                                base=[ini_x],
-                                orientation="h",
-                                name=etapa_nom,
-                                legendgroup=etapa_nom,
-                                showlegend=mostrar_leg,
-                                marker=dict(color=COLORES_FENOLOGIA[etapa_nom], line=dict(color="#0b1325", width=1)),
-                                hovertemplate=f"<b>{mun_lbl}</b><br>{etapa_nom}<br>Ciclo est.: {r['duracion_ciclo_meses']} meses<br>Etapa actual: {r['etapa_actual']}<extra></extra>",
-                            )
+                df_siem_mes["etiqueta"] = df_siem_mes["municipio"].astype(str) + " (" + df_siem_mes["estado"].astype(str).str[:4] + ".)"
+    
+                g_m1, g_m2 = st.columns(2)
+                with g_m1:
+                    st.markdown(f"#### 🚜 Municipios que siembran en {ETIQUETAS_18_MESES.get(mes_feno_sel)} ({anio_feno_sel})")
+                    if df_siem_mes.empty:
+                        st.info("Sin siembras registradas en este mes específico.")
+                    else:
+                        fig_hm = px.bar(
+                            df_siem_mes, x="sembrada_mes_real", y="etiqueta", color="estado",
+                            orientation="h", text_auto=",.0f",
+                            labels={"sembrada_mes_real": "Superficie sembrada en el mes (ha)", "etiqueta": "Municipio"},
                         )
-
-                fig_gantt.update_layout(
-                    template="plotly_dark", barmode="overlay",
-                    plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
-                    xaxis=dict(
-                        title="Calendario Agrícola (18 meses)",
-                        tickmode="array",
-                        tickvals=list(ETIQUETAS_18_MESES.keys()),
-                        ticktext=list(ETIQUETAS_18_MESES.values()),
-                        range=[0.5, 19.0],
-                    ),
-                    yaxis=dict(autorange="reversed", title=""),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
-                    margin=dict(l=15, r=15, t=40, b=20),
-                    height=max(380, len(df_ciclo_top) * 34),
-                )
-                st.plotly_chart(fig_gantt, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_gantt_feno")
-
-                st.dataframe(
-                    df_ciclo_top[[
-                        "estado", "municipio", "cultivo", "etapa_actual", "duracion_ciclo_meses",
-                        "sembrada_max", "avance_cosecha_pct", "siniestralidad_pct", "rendimiento_ton_ha"
-                    ]].rename(columns={
-                        "estado": "Estado", "municipio": "Municipio", "cultivo": "Cultivo",
-                        "etapa_actual": "Etapa Fenológica", "duracion_ciclo_meses": "Ciclo Est. (meses)",
-                        "sembrada_max": "Sembrada (ha)", "avance_cosecha_pct": "Avance Cosecha (%)",
-                        "siniestralidad_pct": "Siniestralidad (%)", "rendimiento_ton_ha": "Rendimiento (t/ha)",
-                    }),
-                    use_container_width=True, hide_index=True,
-                )
+                        fig_hm.update_layout(
+                            template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                            yaxis=dict(autorange="reversed"), margin=dict(l=10, r=30, t=20, b=20), height=420,
+                        )
+                        st.plotly_chart(fig_hm, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mun_siembra_mes")
+    
+                # 2. Comparativa en porcentaje: % Siembra vs % Producción por mes
+                with g_m2:
+                    st.markdown(f"#### ⚖️ Distribución % Mensual: Siembra vs. Producción ({anio_feno_sel})")
+                    df_pct_sp = (
+                        df_feno_anio[df_feno_anio["mes_idx_agricola"].between(1, 18)]
+                        .groupby("mes_idx_agricola", as_index=False)[["sembrada_mes_real", "produccion_mes_real"]]
+                        .sum()
+                        .sort_values("mes_idx_agricola")
+                    )
+                    tot_s = df_pct_sp["sembrada_mes_real"].sum()
+                    tot_p = df_pct_sp["produccion_mes_real"].sum()
+                    df_pct_sp["pct_siembra"] = (df_pct_sp["sembrada_mes_real"] / tot_s * 100.0) if tot_s > 0 else 0.0
+                    df_pct_sp["pct_produccion"] = (df_pct_sp["produccion_mes_real"] / tot_p * 100.0) if tot_p > 0 else 0.0
+                    df_pct_sp["mes_lbl"] = df_pct_sp["mes_idx_agricola"].map(ETIQUETAS_18_MESES)
+    
+                    fig_sp = go.Figure()
+                    fig_sp.add_trace(go.Bar(x=df_pct_sp["mes_lbl"], y=df_pct_sp["pct_siembra"], name="% Siembra mensual", marker_color="#4CAF50"))
+                    fig_sp.add_trace(go.Scatter(x=df_pct_sp["mes_lbl"], y=df_pct_sp["pct_produccion"], name="% Producción mensual", mode="lines+markers", line=dict(color="#F97316", width=3)))
+                    fig_sp.update_layout(
+                        template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                        yaxis=dict(title="% del total anual", ticksuffix="%"), hovermode="x unified",
+                        legend=dict(orientation="h", y=1.08), margin=dict(l=10, r=10, t=25, b=20), height=420,
+                    )
+                    st.plotly_chart(fig_sp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_pct_siembra_prod")
+    
+                # 3. Diagrama de Gantt Fenológico Interactivo (derivado de datos reales)
+                st.markdown(f"#### 🗓️ Diagrama de Gantt Fenológico por Municipio ({anio_feno_sel} — sin datos inventados)")
+                df_ciclo = calcular_ciclo_y_fenologia_municipal(df_feno_anio, col_anio=col_anio_av)
+                if df_ciclo.empty:
+                    st.info("Sin suficientes registros para construir el Gantt fenológico.")
+                else:
+                    df_ciclo_top = df_ciclo.sort_values("sembrada_max", ascending=False).head(top_n_mun_feno).copy()
+                    df_ciclo_top["etiqueta"] = df_ciclo_top["municipio"].astype(str) + " (" + df_ciclo_top["estado"].astype(str).str[:4] + ".)"
+    
+                    fig_gantt = go.Figure()
+                    leyenda_usada = set()
+    
+                    for _, r in df_ciclo_top.iterrows():
+                        mun_lbl = r["etiqueta"]
+                        s1, s2 = r["ini_siembra"], r["fin_siembra"]
+                        c1, c2 = r["ini_cosecha"], r["fin_cosecha"]
+    
+                        segmentos = []
+                        if pd.notna(s1) and pd.notna(s2):
+                            segmentos.append(("Siembra / Emergencia", s1, max(s2, s1) + 0.8))
+                        if pd.notna(s1) and pd.notna(c1) and c1 > s1:
+                            mid = s1 + (c1 - s1) / 2.0
+                            segmentos.append(("Desarrollo Vegetativo", s1 + 0.8, mid))
+                            segmentos.append(("Floración / Llenado", mid, c1))
+                        if pd.notna(c1) and pd.notna(c2):
+                            segmentos.append(("Cosecha Activa", c1, max(c2, c1) + 0.8))
+    
+                        for etapa_nom, ini_x, fin_x in segmentos:
+                            if fin_x <= ini_x:
+                                continue
+                            mostrar_leg = etapa_nom not in leyenda_usada
+                            leyenda_usada.add(etapa_nom)
+                            fig_gantt.add_trace(
+                                go.Bar(
+                                    y=[mun_lbl],
+                                    x=[fin_x - ini_x],
+                                    base=[ini_x],
+                                    orientation="h",
+                                    name=etapa_nom,
+                                    legendgroup=etapa_nom,
+                                    showlegend=mostrar_leg,
+                                    marker=dict(color=COLORES_FENOLOGIA[etapa_nom], line=dict(color="#0b1325", width=1)),
+                                    hovertemplate=f"<b>{mun_lbl}</b><br>{etapa_nom}<br>Ciclo est.: {r['duracion_ciclo_meses']} meses<br>Etapa actual: {r['etapa_actual']}<extra></extra>",
+                                )
+                            )
+    
+                    fig_gantt.update_layout(
+                        template="plotly_dark", barmode="overlay",
+                        plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                        xaxis=dict(
+                            title="Calendario Agrícola (18 meses)",
+                            tickmode="array",
+                            tickvals=list(ETIQUETAS_18_MESES.keys()),
+                            ticktext=list(ETIQUETAS_18_MESES.values()),
+                            range=[0.5, 19.0],
+                        ),
+                        yaxis=dict(autorange="reversed", title=""),
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                        margin=dict(l=15, r=15, t=40, b=20),
+                        height=max(380, len(df_ciclo_top) * 34),
+                    )
+                    st.plotly_chart(fig_gantt, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_gantt_feno")
+    
+                    st.dataframe(
+                        df_ciclo_top[[
+                            "estado", "municipio", "cultivo", "etapa_actual", "duracion_ciclo_meses",
+                            "sembrada_max", "avance_cosecha_pct", "siniestralidad_pct", "rendimiento_ton_ha"
+                        ]].rename(columns={
+                            "estado": "Estado", "municipio": "Municipio", "cultivo": "Cultivo",
+                            "etapa_actual": "Etapa Fenológica", "duracion_ciclo_meses": "Ciclo Est. (meses)",
+                            "sembrada_max": "Sembrada (ha)", "avance_cosecha_pct": "Avance Cosecha (%)",
+                            "siniestralidad_pct": "Siniestralidad (%)", "rendimiento_ton_ha": "Rendimiento (t/ha)",
+                        }),
+                        use_container_width=True, hide_index=True,
+                    )
 
             # ---------------------------------------------------------------------
             # TAB 1: EVOLUCIÓN TEMPORAL CON DESGLOSE SANKEY POR AÑO

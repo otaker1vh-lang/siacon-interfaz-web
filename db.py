@@ -5,6 +5,7 @@ import io
 import os
 import requests
 import numpy as np
+import duckdb
 
 def get_connection():
     return st.connection("supabase", type="sql", ttl=3600)
