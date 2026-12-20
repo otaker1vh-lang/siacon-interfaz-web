@@ -1848,13 +1848,19 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                     st.plotly_chart(fig_sp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_pct_siembra_prod")
 
                 # 3. Diagrama de Gantt Fenológico Interactivo (derivado de datos reales)
-                st.markdown(f"#### 🗓️ Diagrama de Gantt Fenológico por Municipio ({anio_feno_sel})")
+                st.markdown(f"#### 🗓️ Diagrama de Gantt Fenológico por Municipio y Ciclo ({anio_feno_sel})")
                 df_ciclo = calcular_ciclo_y_fenologia_municipal(df_feno_anio, col_anio=col_anio_av)
                 if df_ciclo.empty:
                     st.info("Sin suficientes registros para construir el Gantt fenológico.")
                 else:
                     df_ciclo_top = df_ciclo.sort_values("sembrada_max", ascending=False).head(top_n_mun_feno).copy()
-                    df_ciclo_top["etiqueta"] = df_ciclo_top["municipio"].astype(str) + " (" + df_ciclo_top["estado"].astype(str).str[:4] + ".)"
+                    ciclo_corto = df_ciclo_top["ciclo"].astype(str).map(
+                        lambda c: "OI" if "oto" in c.lower() else ("PV" if "pri" in c.lower() else c[:6])
+                    )
+                    df_ciclo_top["etiqueta"] = (
+                        df_ciclo_top["municipio"].astype(str)
+                        + " (" + df_ciclo_top["estado"].astype(str).str[:4] + ".) · " + ciclo_corto
+                    )
 
                     fig_gantt = go.Figure()
                     leyenda_usada = set()
@@ -1865,20 +1871,29 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                         c1, c2 = r["ini_cosecha"], r["fin_cosecha"]
 
                         segmentos = []
+                        ini_s_x = (s1 - 0.4) if pd.notna(s1) else None
+                        ini_c_x = (c1 - 0.4) if pd.notna(c1) else None
+
                         if pd.notna(s1) and pd.notna(s2):
-                            segmentos.append(("Siembra / Emergencia", s1, max(s2, s1) + 0.8))
-                        if pd.notna(s1) and pd.notna(c1) and c1 > s1:
-                            mid = s1 + (c1 - s1) / 2.0
-                            segmentos.append(("Desarrollo Vegetativo", s1 + 0.8, mid))
-                            segmentos.append(("Floración / Llenado", mid, c1))
+                            # Evita que una siembra escalonada tape el inicio de la cosecha
+                            fin_s_x = min(s2 + 0.4, ini_c_x) if (ini_c_x is not None and ini_c_x > ini_s_x) else (s2 + 0.4)
+                            segmentos.append(("Siembra / Emergencia", ini_s_x, fin_s_x))
+
+                            # Vegetativo y Floración ocupan el hueco real entre el fin de siembra y el inicio de cosecha
+                            if ini_c_x is not None and ini_c_x > fin_s_x:
+                                mid = fin_s_x + (ini_c_x - fin_s_x) / 2.0
+                                segmentos.append(("Desarrollo Vegetativo", fin_s_x, mid))
+                                segmentos.append(("Floración / Llenado", mid, ini_c_x))
+
                         if pd.notna(c1) and pd.notna(c2):
-                            segmentos.append(("Cosecha Activa", c1, max(c2, c1) + 0.8))
+                            segmentos.append(("Cosecha Activa", ini_c_x, max(c2, c1) + 0.4))
 
                         for etapa_nom, ini_x, fin_x in segmentos:
                             if fin_x <= ini_x:
                                 continue
                             mostrar_leg = etapa_nom not in leyenda_usada
                             leyenda_usada.add(etapa_nom)
+                            ciclo_txt = f"{r['duracion_ciclo_meses']} meses" if pd.notna(r["duracion_ciclo_meses"]) else "En curso"
                             fig_gantt.add_trace(
                                 go.Bar(
                                     y=[mun_lbl],
@@ -1889,19 +1904,25 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                                     legendgroup=etapa_nom,
                                     showlegend=mostrar_leg,
                                     marker=dict(color=COLORES_FENOLOGIA[etapa_nom], line=dict(color="#0b1325", width=1)),
-                                    hovertemplate=f"<b>{mun_lbl}</b><br>{etapa_nom}<br>Ciclo est.: {r['duracion_ciclo_meses']} meses<br>Etapa actual: {r['etapa_actual']}<extra></extra>",
+                                    hovertemplate=(
+                                        f"<b>{mun_lbl}</b><br>{etapa_nom}"
+                                        f"<br>Ciclo est. (ponderado): {ciclo_txt}"
+                                        f"<br>Etapa actual: {r['etapa_actual']}<extra></extra>"
+                                    ),
                                 )
                             )
 
+                    mapa_ejes = ETIQUETAS_18_MESES if es_agricola else MESES_AV
+                    rango_eje = [0.4, 18.6] if es_agricola else [0.4, 12.6]
                     fig_gantt.update_layout(
                         template="plotly_dark", barmode="overlay",
                         plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
                         xaxis=dict(
-                            title="Calendario Agrícola (18 meses)",
+                            title="Calendario Agrícola (18 meses)" if es_agricola else "Calendario Ordinario (12 meses)",
                             tickmode="array",
-                            tickvals=list(ETIQUETAS_18_MESES.keys()),
-                            ticktext=list(ETIQUETAS_18_MESES.values()),
-                            range=[0.5, 19.0],
+                            tickvals=list(mapa_ejes.keys()),
+                            ticktext=list(mapa_ejes.values()),
+                            range=rango_eje,
                         ),
                         yaxis=dict(autorange="reversed", title=""),
                         legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
@@ -1912,10 +1933,10 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
 
                     st.dataframe(
                         df_ciclo_top[[
-                            "estado", "municipio", "cultivo", "etapa_actual", "duracion_ciclo_meses",
+                            "estado", "municipio", "cultivo", "ciclo", "etapa_actual", "duracion_ciclo_meses",
                             "sembrada_max", "avance_cosecha_pct", "siniestralidad_pct", "rendimiento_ton_ha"
                         ]].rename(columns={
-                            "estado": "Estado", "municipio": "Municipio", "cultivo": "Cultivo",
+                            "estado": "Estado", "municipio": "Municipio", "cultivo": "Cultivo", "ciclo": "Ciclo",
                             "etapa_actual": "Etapa Fenológica", "duracion_ciclo_meses": "Ciclo Est. (meses)",
                             "sembrada_max": "Sembrada (ha)", "avance_cosecha_pct": "Avance Cosecha (%)",
                             "siniestralidad_pct": "Siniestralidad (%)", "rendimiento_ton_ha": "Rendimiento (t/ha)",

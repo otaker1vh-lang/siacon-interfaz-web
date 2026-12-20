@@ -224,19 +224,24 @@ COLORES_FENOLOGIA = {
 
 def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str = "anio_agricola") -> pd.DataFrame:
     """
-    Estima indirectamente el ciclo productivo y la ventana fenológica por municipio
+    Estima indirectamente el ciclo productivo y la ventana fenológica por municipio y ciclo
     usando exclusivamente los datos reales de siembra y cosecha mensual del SIAP.
     """
     if df_av_calc.empty:
         return pd.DataFrame()
 
-    df_w = df_av_calc[df_av_calc["mes_idx_agricola"].between(1, 18)].copy()
+    es_agricola = (col_anio == "anio_agricola")
+    col_mes = "mes_idx_agricola" if es_agricola else "mes"
+    lim_max = 18 if es_agricola else 12
+
+    df_w = df_av_calc[df_av_calc[col_mes].between(1, lim_max)].copy()
     if df_w.empty:
         return pd.DataFrame()
 
-    grp_cols = [col_anio, "estado", "municipio", "cultivo"]
+    # Incluir 'ciclo' evita mezclar Otoño-Invierno y Primavera-Verano en una misma barra
+    grp_cols = [col_anio, "estado", "municipio", "cultivo", "ciclo"]
     agg_m = (
-        df_w.groupby(grp_cols + ["mes_idx_agricola"], observed=True, as_index=False)[
+        df_w.groupby(grp_cols + [col_mes], observed=True, as_index=False)[
             ["sembrada_mes_real", "cosechada_mes_real", "produccion_mes_real", "sembrada", "cosechada", "siniestrada", "produccion"]
         ]
         .sum()
@@ -244,8 +249,8 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
 
     filas = []
     for keys, g in agg_m.groupby(grp_cols, observed=True):
-        anio_v, est_v, mun_v, cult_v = keys
-        g = g.sort_values("mes_idx_agricola")
+        anio_v, est_v, mun_v, cult_v, ciclo_v = keys
+        g = g.sort_values(col_mes)
 
         s_tot = float(g["sembrada"].max())
         c_tot = float(g["cosechada"].max())
@@ -257,17 +262,17 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
         g_s = g[g["sembrada_mes_real"] > 0]
         g_c = g[g["cosechada_mes_real"] > 0]
 
-        ini_s = int(g_s["mes_idx_agricola"].min()) if not g_s.empty else None
-        fin_s = int(g_s["mes_idx_agricola"].max()) if not g_s.empty else None
+        ini_s = int(g_s[col_mes].min()) if not g_s.empty else None
+        fin_s = int(g_s[col_mes].max()) if not g_s.empty else None
         mes_pond_s = (
-            float((g_s["mes_idx_agricola"] * g_s["sembrada_mes_real"]).sum() / g_s["sembrada_mes_real"].sum())
+            float((g_s[col_mes] * g_s["sembrada_mes_real"]).sum() / g_s["sembrada_mes_real"].sum())
             if not g_s.empty and g_s["sembrada_mes_real"].sum() > 0 else None
         )
 
-        ini_c = int(g_c["mes_idx_agricola"].min()) if not g_c.empty else None
-        fin_c = int(g_c["mes_idx_agricola"].max()) if not g_c.empty else None
+        ini_c = int(g_c[col_mes].min()) if not g_c.empty else None
+        fin_c = int(g_c[col_mes].max()) if not g_c.empty else None
         mes_pond_c = (
-            float((g_c["mes_idx_agricola"] * g_c["cosechada_mes_real"]).sum() / g_c["cosechada_mes_real"].sum())
+            float((g_c[col_mes] * g_c["cosechada_mes_real"]).sum() / g_c["cosechada_mes_real"].sum())
             if not g_c.empty and g_c["cosechada_mes_real"].sum() > 0 else None
         )
 
@@ -277,9 +282,8 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
             else None
         )
 
-        # Etapa actual al último mes reportado del municipio en ese año
         ult = g.iloc[-1]
-        mes_ult = int(ult["mes_idx_agricola"])
+        mes_ult = int(ult[col_mes])
         pct_cosecha = (float(ult["cosechada"]) / s_tot * 100.0) if s_tot > 0 else 0.0
         pct_siniestro = (sin_tot / s_tot * 100.0) if s_tot > 0 else 0.0
         rendimiento = (p_tot / c_tot) if c_tot > 0 else 0.0
@@ -303,10 +307,13 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
             "estado": est_v,
             "municipio": mun_v,
             "cultivo": cult_v,
+            "ciclo": ciclo_v,
             "ini_siembra": ini_s,
             "fin_siembra": fin_s,
+            "mes_pond_siembra": round(mes_pond_s, 1) if mes_pond_s is not None else None,
             "ini_cosecha": ini_c,
             "fin_cosecha": fin_c,
+            "mes_pond_cosecha": round(mes_pond_c, 1) if mes_pond_c is not None else None,
             "duracion_ciclo_meses": duracion_meses,
             "etapa_actual": etapa,
             "sembrada_max": s_tot,
