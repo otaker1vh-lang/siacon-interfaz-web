@@ -1849,7 +1849,9 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
 
                 # 3. Diagrama de Gantt Fenológico Interactivo (derivado de datos reales)
                 st.markdown(f"#### 🗓️ Diagrama de Gantt Fenológico por Municipio y Ciclo ({anio_feno_sel})")
-                df_ciclo = calcular_ciclo_y_fenologia_municipal(df_feno_anio, col_anio=col_anio_av)
+                df_ciclo = calcular_ciclo_y_fenologia_municipal(
+                    df_feno_anio, col_anio=col_anio_av, mes_corte=mes_feno_sel
+                )
                 if df_ciclo.empty:
                     st.info("Sin suficientes registros para construir el Gantt fenológico.")
                 else:
@@ -1928,6 +1930,13 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                         legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
                         margin=dict(l=15, r=15, t=40, b=20),
                         height=max(380, len(df_ciclo_top) * 34),
+                    )
+                    fig_gantt.add_vline(
+                        x=mes_feno_sel,
+                        line_dash="dash",
+                        line_color="#38bdf8",
+                        annotation_text=f"Corte: {mapa_ejes.get(mes_feno_sel, mes_feno_sel)}",
+                        annotation_font_color="#38bdf8",
                     )
                     st.plotly_chart(fig_gantt, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_gantt_feno")
 

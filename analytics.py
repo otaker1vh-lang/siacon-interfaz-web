@@ -222,7 +222,7 @@ COLORES_FENOLOGIA = {
 }
 
 
-def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str = "anio_agricola") -> pd.DataFrame:
+def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str = "anio_agricola", mes_corte: int | None = None,) -> pd.DataFrame:
     """
     Estima indirectamente el ciclo productivo y la ventana fenológica por municipio y ciclo
     usando exclusivamente los datos reales de siembra y cosecha mensual del SIAP.
@@ -282,25 +282,37 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
             else None
         )
 
-        ult = g.iloc[-1]
-        mes_ult = int(ult[col_mes])
-        pct_cosecha = (float(ult["cosechada"]) / s_tot * 100.0) if s_tot > 0 else 0.0
+        # Evaluar la etapa y el avance exactamente al mes_corte seleccionado
+        g_corte = g[g[col_mes] <= mes_corte] if mes_corte is not None else g
+        if g_corte.empty:
+            etapa = "Sin Actividad"
+            pct_cosecha = 0.0
+        else:
+            ult = g_corte.iloc[-1]
+            mes_ult = int(ult[col_mes])
+            s_corte = float(ult["sembrada"])
+            c_corte = float(ult["cosechada"])
+            pct_cosecha = (c_corte / s_tot * 100.0) if s_tot > 0 else 0.0
+
+            if pct_cosecha >= 85.0:
+                etapa = "Cierre de Cosecha"
+            elif pct_cosecha > 0.0:
+                etapa = "Cosecha Activa"
+            elif ini_s is not None and ini_c is not None and ini_c > ini_s:
+                punto_medio = ini_s + (ini_c - ini_s) / 2.0
+                if float(ult["sembrada_mes_real"]) > 0 and mes_ult <= (mes_pond_s or ini_s):
+                    etapa = "Siembra / Emergencia"
+                elif mes_ult < punto_medio:
+                    etapa = "Desarrollo Vegetativo"
+                else:
+                    etapa = "Floración / Llenado"
+            elif s_corte > 0:
+                etapa = "Desarrollo Vegetativo"
+            else:
+                etapa = "Sin Actividad"
+
         pct_siniestro = (sin_tot / s_tot * 100.0) if s_tot > 0 else 0.0
         rendimiento = (p_tot / c_tot) if c_tot > 0 else 0.0
-
-        if pct_cosecha >= 85.0:
-            etapa = "Cierre de Cosecha"
-        elif pct_cosecha > 0.0:
-            etapa = "Cosecha Activa"
-        elif float(ult["sembrada_mes_real"]) > 0:
-            etapa = "Siembra / Emergencia"
-        elif ini_s is not None and ini_c is not None and ini_c > ini_s:
-            punto_medio = ini_s + (ini_c - ini_s) / 2.0
-            etapa = "Desarrollo Vegetativo" if mes_ult < punto_medio else "Floración / Llenado"
-        elif s_tot > 0:
-            etapa = "Desarrollo Vegetativo"
-        else:
-            etapa = "Sin Actividad"
 
         filas.append({
             "anio": int(anio_v),
