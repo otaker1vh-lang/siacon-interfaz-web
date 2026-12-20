@@ -34,20 +34,10 @@ def cargar_catalogos_siacon():
                 mapa_cv[cult] = sorted(grp["nomvariedad"].dropna().unique().tolist())
 
         return estados, cultivos, variedades, ciclos_db, modalidades_db, mapa_cv
-    except Exception:
-        return (
-            ["Todos", "Sinaloa", "Sonora", "Michoacán", "Jalisco", "Zacatecas"],
-            ["Maíz grano", "Frijol", "Sorgo grano", "Trigo grano"],
-            ["Blanco", "Amarillo", "Negro", "Pinto"],
-            ["Otoño-Invierno", "Primavera-Verano", "Perennes"],
-            ["Riego", "Temporal"],
-            {
-                "Maíz grano": ["Amarillo", "Blanco"],
-                "Frijol": ["Negro", "Pinto"],
-                "Sorgo grano": ["Sin clasificar"],
-                "Trigo grano": ["Cristalino", "Panificable"],
-            },
-        )
+    except Exception as exc:
+        # No presentar catálogos inventados como si existieran en la base conectada.
+        st.warning(f"No fue posible cargar los catálogos SIACON: {exc}")
+        return ["Todos"], [], [], [], [], {}
 
 
 @st.cache_data(show_spinner=False)
@@ -169,11 +159,11 @@ def consultar_siacon(
         COALESCE(v.nomvariedad, 'Sin variedad') as variedad,
         COALESCE(e.nomestado, 'Nacional') as estado,
         COALESCE(m.nommunicipio, 'General') as municipio,
-        SUM(COALESCE(a.volumenproduccion, 0)) as volumenproduccion,
-        SUM(COALESCE(a.sembrada, 0)) as sembrada,
-        SUM(COALESCE(a.cosechada, 0)) as cosechada,
-        SUM(COALESCE(a.siniestrada, 0)) as siniestrada,
-        SUM(COALESCE(a.valorproduccion, 0)) as valorproduccion
+        SUM(a.volumenproduccion) as volumenproduccion,
+        SUM(a.sembrada) as sembrada,
+        SUM(a.cosechada) as cosechada,
+        SUM(a.siniestrada) as siniestrada,
+        SUM(a.valorproduccion) as valorproduccion
     FROM agro_cierre_municipal a
     LEFT JOIN cat_cultivo c ON a.idcultivo = c.idcultivo
     LEFT JOIN cat_estado e ON a.idestado = e.idestado
@@ -406,39 +396,44 @@ CAPITULOS_AGRO_NOMBRES = {
 
 
 def _enriquecer_columnas_balanza(df_in: pd.DataFrame) -> pd.DataFrame:
-    """Normaliza columnas y construye código arancelario + NICO para balanza anual y mensual."""
+    """Normaliza balanza comercial y conserva códigos inválidos como no válidos."""
     if df_in.empty:
-        return df_in
+        return df_in.copy()
+    requeridas = ["anio", "valor_usd", "capitulo", "flujo", "producto", "pais_socio", "fraccion_hs"]
+    faltantes = [c for c in requeridas if c not in df_in.columns]
+    if faltantes:
+        raise ValueError(f"El Parquet de balanza carece de columnas obligatorias: {faltantes}")
 
     df_out = df_in.copy()
     df_out["anio"] = pd.to_numeric(df_out["anio"], errors="coerce").astype("Int64")
     if "mes" in df_out.columns:
-        df_out["mes"] = pd.to_numeric(df_out["mes"], errors="coerce").fillna(12).astype("Int8")
-    df_out["valor_usd"] = pd.to_numeric(df_out["valor_usd"], errors="coerce").fillna(0.0)
-    df_out["capitulo"] = df_out["capitulo"].astype(str).str.zfill(2)
+        mes = pd.to_numeric(df_out["mes"], errors="coerce")
+        df_out["mes"] = mes.where(mes.between(1, 12)).astype("Int8")
+    df_out["valor_usd"] = pd.to_numeric(df_out["valor_usd"], errors="coerce")
+    df_out["capitulo"] = df_out["capitulo"].astype("string").str.replace(r"\D", "", regex=True).str.zfill(2)
     df_out["capitulo_nom"] = df_out["capitulo"].map(CAPITULOS_AGRO_NOMBRES).fillna(df_out["capitulo"])
-    df_out["flujo"] = df_out["flujo"].astype(str).str.strip()
-    df_out["producto"] = df_out["producto"].astype(str).str.strip()
-    df_out["pais_socio"] = df_out["pais_socio"].astype(str).str.strip()
+    for col in ("flujo", "producto", "pais_socio"):
+        df_out[col] = df_out[col].astype("string").str.strip()
 
-    f_clean = df_out["fraccion_hs"].astype(str).str.replace(r"\D", "", regex=True)
+    f_clean = df_out["fraccion_hs"].astype("string").str.replace(r"\D", "", regex=True)
     df_out["fraccion_hs"] = f_clean
-
     if "nico" not in df_out.columns:
-        df_out["nico"] = "00"
-    n_clean = df_out["nico"].astype(str).str.replace(r"\D", "", regex=True).str.zfill(2)
+        df_out["nico"] = pd.NA
+    n_raw = df_out["nico"].astype("string").str.replace(r"\D", "", regex=True)
+    n_valid = n_raw.str.len().le(2) & n_raw.str.len().ge(1)
+    n_clean = n_raw.where(n_valid).str.zfill(2)
     df_out["nico"] = n_clean
 
     len_f = f_clean.str.len()
-    cod_8 = f_clean.str[:4] + "." + f_clean.str[4:6] + "." + f_clean.str[6:8] + "-" + n_clean
-    cod_6 = f_clean.str[:4] + "." + f_clean.str[4:6] + "-" + n_clean
-    cod_def = f_clean + "-" + n_clean
-
-    df_out["cod_fraccion_nico"] = pd.Series(
-        np.select([len_f == 8, len_f == 6], [cod_8, cod_6], default=cod_def),
-        index=df_out.index,
-    )
-    df_out["fraccion_nico"] = df_out["cod_fraccion_nico"] + " | " + df_out["producto"]
+    valid_f = len_f.isin([6, 8])
+    cod_8 = f_clean.str.slice(0, 4) + "." + f_clean.str.slice(4, 6) + "." + f_clean.str.slice(6, 8) + "-" + n_clean
+    cod_6 = f_clean.str.slice(0, 4) + "." + f_clean.str.slice(4, 6) + "-" + n_clean
+    cod = pd.Series(pd.NA, index=df_out.index, dtype="string")
+    cod.loc[len_f.eq(8) & n_clean.notna()] = cod_8.loc[len_f.eq(8) & n_clean.notna()]
+    cod.loc[len_f.eq(6) & n_clean.notna()] = cod_6.loc[len_f.eq(6) & n_clean.notna()]
+    df_out["fraccion_valida"] = valid_f & n_clean.notna()
+    df_out["cod_fraccion_nico"] = cod
+    df_out["fraccion_nico"] = cod + " | " + df_out["producto"].fillna("")
     return df_out
 
 
@@ -551,8 +546,11 @@ def cargar_avance_agricola(cultivos: tuple[str, ...] = (), estado: str = "Todos"
         params.append(estado)
 
     where_sql = f"WHERE {' AND '.join(conds)}" if conds else ""
-    df_av = con.execute(f"SELECT * FROM read_parquet('{ruta}') {where_sql}", params).df()
-    con.close()
+    ruta_sql = str(ruta).replace("'", "''")
+    try:
+        df_av = con.execute(f"SELECT * FROM read_parquet('{ruta_sql}') {where_sql}", params).df()
+    finally:
+        con.close()
 
     if not df_av.empty:
         if "anio_reporte" not in df_av.columns and "anio" in df_av.columns:
@@ -629,5 +627,5 @@ def cargar_riesgo_fitosanitario() -> pd.DataFrame:
     if not df_f.empty:
         for c in ("gdd_acumulado", "progreso_pct", "sembrada_ha"):
             if c in df_f.columns:
-                df_f[c] = pd.to_numeric(df_f[c], errors="coerce").fillna(0.0)
+                df_f[c] = pd.to_numeric(df_f[c], errors="coerce")
     return df_f

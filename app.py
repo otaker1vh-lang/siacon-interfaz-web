@@ -1746,6 +1746,8 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                 key="av_tipo_calendario",
             )
             es_agricola = tipo_calendario_av.startswith("🌾")
+            # Los acumulados SIAP se reinician por calendario distinto; usar el delta que corresponde.
+            col_real = f"{col_acum}_mes_real_agricola" if es_agricola else f"{col_acum}_mes_real_calendario"
             col_anio_av = "anio_agricola" if es_agricola else "anio_reporte"
             etiqueta_anio_av = "Año Agrícola" if es_agricola else "Año Ordinario"
 
@@ -1782,32 +1784,47 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                 with f_c1:
                     anio_feno_sel = st.selectbox(f"📅 {etiqueta_anio_av}", sorted(anios_av_disp, reverse=True), key="av_feno_anio")
                 with f_c2:
-                    meses_feno_disp = sorted([int(m) for m in df_av_calc["mes_idx_agricola"].dropna().unique() if 1 <= int(m) <= 18])
-                    mes_feno_sel = st.selectbox(
-                        "📆 Mes específico de siembra",
-                        options=meses_feno_disp,
-                        index=min(len(meses_feno_disp) - 1, 6),
-                        format_func=lambda m: f"Mes {m}: {ETIQUETAS_18_MESES.get(m, str(m))}",
-                        key="av_feno_mes",
-                    )
+                    col_mes_feno = "mes_idx_agricola" if es_agricola else "mes"
+                    meses_feno_disp = sorted([
+                        int(m) for m in df_av_calc[col_mes_feno].dropna().unique()
+                        if 1 <= int(m) <= (18 if es_agricola else 12)
+                    ])
+                    if es_agricola:
+                        etiqueta_mes_feno = lambda m: f"Mes {m}: {ETIQUETAS_18_MESES.get(m, str(m))}"
+                    else:
+                        etiqueta_mes_feno = lambda m: f"{MESES_AV.get(m, str(m))}"
+                    if not meses_feno_disp:
+                        st.info("No hay meses válidos para construir el análisis fenológico con los filtros seleccionados.")
+                        mes_feno_sel = None
+                    else:
+                        mes_feno_sel = st.selectbox(
+                            "📆 Mes específico de siembra",
+                            options=meses_feno_disp,
+                            index=min(len(meses_feno_disp) - 1, 6),
+                            format_func=etiqueta_mes_feno,
+                            key="av_feno_mes",
+                        )
                 with f_c3:
                     top_n_mun_feno = st.slider("🏆 Top municipios", 5, 25, 12, 1, key="av_feno_top")
 
                 df_feno_anio = df_av_calc[df_av_calc[col_anio_av] == anio_feno_sel].copy()
+                col_sembrada_feno = "sembrada_mes_real_agricola" if es_agricola else "sembrada_mes_real_calendario"
 
                 # 1. Gráfica horizontal: Municipios que siembran en el mes específico
                 df_siem_mes = (
-                    df_feno_anio[(df_feno_anio["mes_idx_agricola"] == mes_feno_sel) & (df_feno_anio["sembrada_mes_real"] > 0)]
-                    .groupby(["estado", "municipio"], observed=True, as_index=False)["sembrada_mes_real"]
+                    df_feno_anio[(df_feno_anio[col_mes_feno] == mes_feno_sel) & (df_feno_anio[col_sembrada_feno] > 0)]
+                    .groupby(["estado", "municipio"], observed=True, as_index=False)[col_sembrada_feno]
                     .sum()
-                    .sort_values("sembrada_mes_real", ascending=False)
+                    .sort_values(col_sembrada_feno, ascending=False)
                     .head(top_n_mun_feno)
-                )
+                    .rename(columns={col_sembrada_feno: "sembrada_mes_real"})
+                ) if mes_feno_sel is not None else pd.DataFrame(columns=["estado", "municipio", "sembrada_mes_real"])
                 df_siem_mes["etiqueta"] = df_siem_mes["municipio"].astype(str) + " (" + df_siem_mes["estado"].astype(str).str[:4] + ".)"
 
                 g_m1, g_m2 = st.columns(2)
                 with g_m1:
-                    st.markdown(f"#### 🚜 Municipios que siembran en {ETIQUETAS_18_MESES.get(mes_feno_sel)} ({anio_feno_sel})")
+                    etiqueta_mes_seleccionado = (ETIQUETAS_18_MESES.get(mes_feno_sel) if es_agricola else MESES_AV.get(mes_feno_sel)) if mes_feno_sel is not None else "el periodo seleccionado"
+                    st.markdown(f"#### 🚜 Municipios que siembran en {etiqueta_mes_seleccionado} ({anio_feno_sel})")
                     if df_siem_mes.empty:
                         st.info("Sin siembras registradas en este mes específico.")
                     else:
@@ -1825,17 +1842,20 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                 # 2. Comparativa en porcentaje: % Siembra vs % Producción por mes
                 with g_m2:
                     st.markdown(f"#### ⚖️ Distribución % Mensual: Siembra vs. Producción ({anio_feno_sel})")
+                    col_real_siembra_feno = "sembrada_mes_real_agricola" if es_agricola else "sembrada_mes_real_calendario"
+                    col_real_prod_feno = "produccion_mes_real_agricola" if es_agricola else "produccion_mes_real_calendario"
                     df_pct_sp = (
-                        df_feno_anio[df_feno_anio["mes_idx_agricola"].between(1, 18)]
-                        .groupby("mes_idx_agricola", as_index=False)[["sembrada_mes_real", "produccion_mes_real"]]
-                        .sum()
-                        .sort_values("mes_idx_agricola")
+                        df_feno_anio[df_feno_anio[col_mes_feno].between(1, 18 if es_agricola else 12)]
+                        .groupby(col_mes_feno, as_index=False)[[col_real_siembra_feno, col_real_prod_feno]]
+                        .sum(min_count=1)
+                        .sort_values(col_mes_feno)
+                        .rename(columns={col_mes_feno: "mes_graf", col_real_siembra_feno: "sembrada_mes_real", col_real_prod_feno: "produccion_mes_real"})
                     )
-                    tot_s = df_pct_sp["sembrada_mes_real"].sum()
-                    tot_p = df_pct_sp["produccion_mes_real"].sum()
-                    df_pct_sp["pct_siembra"] = (df_pct_sp["sembrada_mes_real"] / tot_s * 100.0) if tot_s > 0 else 0.0
-                    df_pct_sp["pct_produccion"] = (df_pct_sp["produccion_mes_real"] / tot_p * 100.0) if tot_p > 0 else 0.0
-                    df_pct_sp["mes_lbl"] = df_pct_sp["mes_idx_agricola"].map(ETIQUETAS_18_MESES)
+                    tot_s = df_pct_sp["sembrada_mes_real"].sum(min_count=1)
+                    tot_p = df_pct_sp["produccion_mes_real"].sum(min_count=1)
+                    df_pct_sp["pct_siembra"] = (df_pct_sp["sembrada_mes_real"] / tot_s * 100.0) if pd.notna(tot_s) and tot_s > 0 else np.nan
+                    df_pct_sp["pct_produccion"] = (df_pct_sp["produccion_mes_real"] / tot_p * 100.0) if pd.notna(tot_p) and tot_p > 0 else np.nan
+                    df_pct_sp["mes_lbl"] = df_pct_sp["mes_graf"].map(ETIQUETAS_18_MESES if es_agricola else MESES_AV)
 
                     fig_sp = go.Figure()
                     fig_sp.add_trace(go.Bar(x=df_pct_sp["mes_lbl"], y=df_pct_sp["pct_siembra"], name="% Siembra mensual", marker_color="#4CAF50"))
@@ -2156,7 +2176,7 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
 
                     df_m_agg = (
                         df_av_m.groupby([col_anio_av, col_m_ord], as_index=False)[[col_real, col_acum]]
-                        .sum()
+                        .sum(min_count=1)
                         .sort_values([col_anio_av, col_m_ord])
                     )
                     df_m_agg["mes_nom"] = df_m_agg[col_m_ord].map(mapa_m_lbl)

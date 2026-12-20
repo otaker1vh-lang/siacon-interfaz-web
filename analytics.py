@@ -39,56 +39,63 @@ UNIDADES_METRICAS = {
 
 
 def calcular_metricas_ponderadas(df: pd.DataFrame) -> pd.DataFrame:
-    """Calcula todas las métricas SIACON usando razones ponderadas exactas."""
+    """Calcula métricas SIACON a partir de variables base, sin inventar denominadores."""
     out = df.copy()
     for col in COLUMNAS_BASE_SQL:
         if col not in out.columns:
-            out[col] = 0.0
-        out[col] = pd.to_numeric(out[col], errors="coerce").fillna(0.0)
+            out[col] = np.nan
+        out[col] = pd.to_numeric(out[col], errors="coerce")
 
+    # Los importes/superficies faltantes no se convierten silenciosamente en cero.
     out["Producción"] = out["volumenproduccion"]
     out["Superficie sembrada"] = out["sembrada"]
     out["Superficie cosechada"] = out["cosechada"]
     out["Superficie siniestrada"] = out["siniestrada"]
     out["Valor de la producción"] = out["valorproduccion"]
 
-    # Rendimiento ponderado: ton / ha cosechada
-    out["Rendimiento"] = np.where(
-        out["cosechada"] > 0,
-        out["volumenproduccion"] / out["cosechada"],
-        0.0,
+    out["Rendimiento"] = out["volumenproduccion"].div(out["cosechada"].where(out["cosechada"] > 0))
+    out["Precio medio rural"] = (out["valorproduccion"] * 1000.0).div(
+        out["volumenproduccion"].where(out["volumenproduccion"] > 0)
     )
+    out["Índice de siniestralidad"] = (out["siniestrada"] / out["sembrada"].where(out["sembrada"] > 0)) * 100.0
 
-    # Precio medio rural ponderado: (miles de pesos * 1000) / ton
-    out["Precio medio rural"] = np.where(
-        out["volumenproduccion"] > 0,
-        (out["valorproduccion"] * 1000.0) / out["volumenproduccion"],
-        0.0,
+    # Banderas de calidad para evitar interpretar inconsistencias como indicadores válidos.
+    out["alerta_cosechada_mayor_sembrada"] = (
+        out["cosechada"].notna() & out["sembrada"].notna() & (out["cosechada"] > out["sembrada"])
     )
-
-    # Índice de siniestralidad ponderado: (ha siniestrada / ha sembrada) * 100
-    out["Índice de siniestralidad"] = np.where(
-        out["sembrada"] > 0,
-        (out["siniestrada"] / out["sembrada"]) * 100.0,
-        0.0,
+    out["alerta_siniestrada_mayor_sembrada"] = (
+        out["siniestrada"].notna() & out["sembrada"].notna() & (out["siniestrada"] > out["sembrada"])
     )
+    out["alerta_produccion_negativa"] = out["volumenproduccion"].notna() & (out["volumenproduccion"] < 0)
     return out
 
 
 def agregar_siacon(df: pd.DataFrame, group_cols: list[str]) -> pd.DataFrame:
-    """Agrupa por las dimensiones indicadas sumando variables base y recalculando ratios ponderados."""
+    """Suma variables base y recalcula razones; valida las dimensiones solicitadas."""
     if df.empty:
         return df.copy()
+    faltantes = [c for c in group_cols if c not in df.columns]
+    if faltantes:
+        raise KeyError(f"No existen las dimensiones para agregar SIACON: {faltantes}")
     present_base = [c for c in COLUMNAS_BASE_SQL if c in df.columns]
-    agg_df = df.groupby(group_cols, as_index=False)[present_base].sum()
+    if not present_base:
+        raise ValueError("No hay variables base SIACON para agregar.")
+    # min_count=1 conserva NaN cuando todo el grupo carece de dato.
+    agg_df = df.groupby(group_cols, as_index=False, dropna=False)[present_base].sum(min_count=1)
     return calcular_metricas_ponderadas(agg_df)
 
 
 def calcular_tmac(val_ini: float, val_fin: float, n_periodos: int) -> float | None:
-    """Calcula la Tasa Media Anual de Crecimiento (CAGR) en porcentaje."""
-    if n_periodos <= 0 or val_ini <= 0 or val_fin <= 0:
+    """Calcula TMAC (%); devuelve None si los extremos no permiten una tasa compuesta real."""
+    try:
+        vi, vf, n = float(val_ini), float(val_fin), int(n_periodos)
+    except (TypeError, ValueError, OverflowError):
         return None
-    return (((val_fin / val_ini) ** (1.0 / n_periodos)) - 1.0) * 100.0
+    if n <= 0 or not np.isfinite(vi) or not np.isfinite(vf) or vi <= 0 or vf < 0:
+        return None
+    if vf == 0:
+        return -100.0
+    return (((vf / vi) ** (1.0 / n)) - 1.0) * 100.0
 
 
 def pronosticar_holt_amortiguado(
@@ -102,10 +109,16 @@ def pronosticar_holt_amortiguado(
     Suavizamiento exponencial de Holt con tendencia amortiguada (sin dependencias externas).
     Evita proyecciones lineales explosivas en precios agrícolas volátiles.
     """
-    y = np.asarray(y_values, dtype=float)
+    y = np.asarray(y_values, dtype=float).reshape(-1)
+    if not isinstance(horizonte, (int, np.integer)) or horizonte < 0:
+        raise ValueError("horizonte debe ser un entero mayor o igual a cero")
+    if not (0 < alpha <= 1 and 0 < beta <= 1 and 0 < phi <= 1):
+        raise ValueError("alpha, beta y phi deben estar en el intervalo (0, 1]")
+    y = y[np.isfinite(y)]
     n = len(y)
-    if n == 0:
-        return np.array([]), np.array([]), np.array([]), 0.0
+    if n == 0 or horizonte == 0:
+        vacio = np.array([], dtype=float)
+        return vacio, vacio, vacio, 0.0
     if n == 1:
         y_fut = np.full(horizonte, y[0])
         return y_fut, y_fut, y_fut, 0.0
@@ -181,36 +194,68 @@ ETIQUETAS_18_MESES = {
 
 
 def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
-    """
-    Calcula el incremento mensual real (delta mes a mes) a partir de los datos
-    acumulados del SIAP, respetando la secuencia cronológica de 18 meses del
-    Año Agrícola (Oct t-1 a Mar t+1): Nov - Oct, Ene - Dic, ..., Mar(t+1) - Feb(t+1).
-    """
+    """Calcula deltas consecutivos para año agrícola y calendario, sin ocultar huecos/revisiones."""
     if df_avance.empty:
         return df_avance.copy()
-
     df_out = df_avance.copy()
-
     if "anio_reporte" not in df_out.columns:
+        if "anio" not in df_out.columns:
+            raise KeyError("Se requiere anio_reporte o anio en el avance agrícola")
         df_out["anio_reporte"] = df_out["anio"]
     if "anio_agricola" not in df_out.columns:
         df_out["anio_agricola"] = df_out["anio_reporte"]
+    requeridas = ["mes", "cultivo", "ciclo", "modalidad", "estado", "municipio"]
+    faltantes = [c for c in requeridas if c not in df_out.columns]
+    if faltantes:
+        raise KeyError(f"Faltan columnas para calcular avance mensual: {faltantes}")
 
-    # Índice de 1 a 18 dentro del Año Agrícola
-    dif_anio = df_out["anio_reporte"].astype(int) - df_out["anio_agricola"].astype(int)
-    df_out["mes_idx_agricola"] = (dif_anio * 12) + df_out["mes"].astype(int) + 3
+    for c in ("anio_reporte", "anio_agricola", "mes"):
+        df_out[c] = pd.to_numeric(df_out[c], errors="coerce")
+    valido = df_out["anio_reporte"].notna() & df_out["anio_agricola"].notna() & df_out["mes"].between(1, 12)
+    df_out = df_out.loc[valido].copy()
+    if df_out.empty:
+        return df_out
+    for c in ("anio_reporte", "anio_agricola", "mes"):
+        df_out[c] = df_out[c].astype(int)
+    dif_anio = df_out["anio_reporte"] - df_out["anio_agricola"]
+    df_out["mes_idx_agricola"] = (dif_anio * 12) + df_out["mes"] + 3
     df_out["mes_etiqueta_agricola"] = df_out["mes_idx_agricola"].map(ETIQUETAS_18_MESES).fillna(
         df_out["mes"].map(MESES_CORTO)
     )
 
-    llave_serie = ["anio_agricola", "cultivo", "ciclo", "modalidad", "estado", "municipio"]
-    df_out = df_out.sort_values(llave_serie + ["anio_reporte", "mes"]).reset_index(drop=True)
+    dims = ["cultivo", "ciclo", "modalidad", "estado", "municipio"]
+    df_out = df_out.sort_values(dims + ["anio_reporte", "mes", "anio_agricola"]).reset_index(drop=True)
+    df_out["_periodo_mensual"] = df_out["anio_reporte"] * 12 + df_out["mes"]
 
-    for col in ["sembrada", "cosechada", "siniestrada", "produccion"]:
-        diff_col = df_out.groupby(llave_serie, observed=True)[col].diff()
-        df_out[f"{col}_mes_real"] = diff_col.fillna(df_out[col]).clip(lower=0.0)
+    def _calcular_delta(group_cols: list[str], periodo_col: str, inicio_col: str, sufijo: str):
+        # La clave temporal determina si el acumulado se reinicia por año agrícola o calendario.
+        gb = df_out.groupby(group_cols, observed=True, dropna=False, sort=False)
+        salto = gb["_periodo_mensual"].diff()
+        primero = salto.isna()
+        consecutivo = primero | salto.eq(1)
+        resultados = {}
+        for col in ("sembrada", "cosechada", "siniestrada", "produccion"):
+            if col not in df_out.columns:
+                df_out[col] = np.nan
+            df_out[col] = pd.to_numeric(df_out[col], errors="coerce")
+            delta = gb[col].diff()
+            primer_valido = primero & df_out[inicio_col].eq(1)
+            delta = delta.where(~primero, np.where(primer_valido, df_out[col], np.nan))
+            delta = delta.where(consecutivo)
+            df_out[f"{col}_revision_{sufijo}"] = delta.where(delta < 0)
+            df_out[f"{col}_mes_real_{sufijo}"] = delta.where(delta >= 0)
+        df_out[f"reporte_consecutivo_{sufijo}"] = consecutivo
+        df_out[f"intervalo_meses_{sufijo}"] = salto
 
-    return df_out   
+    _calcular_delta(dims + ["anio_agricola"], "_periodo_mensual", "mes_idx_agricola", "agricola")
+    _calcular_delta(dims + ["anio_reporte"], "_periodo_mensual", "mes", "calendario")
+
+    # Compatibilidad: las columnas históricas representan el calendario agrícola (18 meses).
+    for col in ("sembrada", "cosechada", "siniestrada", "produccion"):
+        df_out[f"{col}_mes_real"] = df_out[f"{col}_mes_real_agricola"]
+        df_out[f"{col}_revision"] = df_out[f"{col}_revision_agricola"]
+    df_out["reporte_consecutivo"] = df_out["reporte_consecutivo_agricola"]
+    return df_out.drop(columns=["_periodo_mensual"])
 
 COLORES_FENOLOGIA = {
     "Siembra / Emergencia": "#A5D6A7",
@@ -238,13 +283,21 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
     if df_w.empty:
         return pd.DataFrame()
 
-    # Incluir 'ciclo' evita mezclar Otoño-Invierno y Primavera-Verano en una misma barra
+    sufijo_delta = "agricola" if es_agricola else "calendario"
+    for base in ("sembrada", "cosechada", "siniestrada", "produccion"):
+        fuente_delta = f"{base}_mes_real_{sufijo_delta}"
+        # Compatibilidad con DataFrames calculados con versiones anteriores.
+        if fuente_delta not in df_w.columns:
+            fuente_delta = f"{base}_mes_real"
+        df_w[f"{base}_mes_real_calc"] = df_w[fuente_delta]
+
+    # Incluir 'ciclo' evita mezclar Otoño-Invierno y Primavera-Verano en una misma barra.
     grp_cols = [col_anio, "estado", "municipio", "cultivo", "ciclo"]
     agg_m = (
         df_w.groupby(grp_cols + [col_mes], observed=True, as_index=False)[
-            ["sembrada_mes_real", "cosechada_mes_real", "produccion_mes_real", "sembrada", "cosechada", "siniestrada", "produccion"]
+            ["sembrada_mes_real_calc", "cosechada_mes_real_calc", "produccion_mes_real_calc", "sembrada", "cosechada", "siniestrada", "produccion"]
         ]
-        .sum()
+        .sum(min_count=1)
     )
 
     filas = []
@@ -252,28 +305,32 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
         anio_v, est_v, mun_v, cult_v, ciclo_v = keys
         g = g.sort_values(col_mes)
 
-        s_tot = float(g["sembrada"].max())
-        c_tot = float(g["cosechada"].max())
-        sin_tot = float(g["siniestrada"].max())
-        p_tot = float(g["produccion"].max())
+        def _max_valido(col):
+            valor = g[col].max()
+            return float(valor) if pd.notna(valor) else 0.0
+
+        s_tot = _max_valido("sembrada")
+        c_tot = _max_valido("cosechada")
+        sin_tot = _max_valido("siniestrada")
+        p_tot = _max_valido("produccion")
         if s_tot <= 0 and p_tot <= 0:
             continue
 
-        g_s = g[g["sembrada_mes_real"] > 0]
-        g_c = g[g["cosechada_mes_real"] > 0]
+        g_s = g[g["sembrada_mes_real_calc"] > 0]
+        g_c = g[g["cosechada_mes_real_calc"] > 0]
 
         ini_s = int(g_s[col_mes].min()) if not g_s.empty else None
         fin_s = int(g_s[col_mes].max()) if not g_s.empty else None
         mes_pond_s = (
-            float((g_s[col_mes] * g_s["sembrada_mes_real"]).sum() / g_s["sembrada_mes_real"].sum())
-            if not g_s.empty and g_s["sembrada_mes_real"].sum() > 0 else None
+            float((g_s[col_mes] * g_s["sembrada_mes_real_calc"]).sum() / g_s["sembrada_mes_real_calc"].sum())
+            if not g_s.empty and g_s["sembrada_mes_real_calc"].sum() > 0 else None
         )
 
         ini_c = int(g_c[col_mes].min()) if not g_c.empty else None
         fin_c = int(g_c[col_mes].max()) if not g_c.empty else None
         mes_pond_c = (
-            float((g_c[col_mes] * g_c["cosechada_mes_real"]).sum() / g_c["cosechada_mes_real"].sum())
-            if not g_c.empty and g_c["cosechada_mes_real"].sum() > 0 else None
+            float((g_c[col_mes] * g_c["cosechada_mes_real_calc"]).sum() / g_c["cosechada_mes_real_calc"].sum())
+            if not g_c.empty and g_c["cosechada_mes_real_calc"].sum() > 0 else None
         )
 
         duracion_meses = (
@@ -292,7 +349,7 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
             mes_ult = int(ult[col_mes])
             s_corte = float(ult["sembrada"])
             c_corte = float(ult["cosechada"])
-            pct_cosecha = (c_corte / s_tot * 100.0) if s_tot > 0 else 0.0
+            pct_cosecha = (c_corte / s_tot * 100.0) if s_tot > 0 else np.nan
 
             if pct_cosecha >= 85.0:
                 etapa = "Cierre de Cosecha"
@@ -300,7 +357,7 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
                 etapa = "Cosecha Activa"
             elif ini_s is not None and ini_c is not None and ini_c > ini_s:
                 punto_medio = ini_s + (ini_c - ini_s) / 2.0
-                if float(ult["sembrada_mes_real"]) > 0 and mes_ult <= (mes_pond_s or ini_s):
+                if float(ult["sembrada_mes_real_calc"]) > 0 and mes_ult <= (mes_pond_s or ini_s):
                     etapa = "Siembra / Emergencia"
                 elif mes_ult < punto_medio:
                     etapa = "Desarrollo Vegetativo"
@@ -311,8 +368,8 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
             else:
                 etapa = "Sin Actividad"
 
-        pct_siniestro = (sin_tot / s_tot * 100.0) if s_tot > 0 else 0.0
-        rendimiento = (p_tot / c_tot) if c_tot > 0 else 0.0
+        pct_siniestro = (sin_tot / s_tot * 100.0) if s_tot > 0 else np.nan
+        rendimiento = (p_tot / c_tot) if c_tot > 0 else np.nan
 
         filas.append({
             "anio": int(anio_v),
