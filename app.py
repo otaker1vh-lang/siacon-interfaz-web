@@ -333,11 +333,39 @@ st.markdown("""
         font-size: 13px;
     }
     .sniim-rank-item:last-child { border-bottom: none; }
+    /* Contenedor st.expander (Monitor Nacional Ejecutivo) integrado al fondo oscuro */
+    div[data-testid="stExpander"] {
+        background-color: #111c33 !important;
+        border: 1px solid #334155 !important;
+        border-radius: 12px !important;
+        overflow: hidden !important;
+        margin-bottom: 18px !important;
+    }
+    div[data-testid="stExpander"] details summary {
+        background-color: #162033 !important;
+        color: #f8fafc !important;
+        padding: 12px 16px !important;
+        font-weight: 600 !important;
+        border-bottom: 1px solid #263449 !important;
+    }
+    div[data-testid="stExpander"] details summary:hover {
+        background-color: #1e293b !important;
+    }
+    div[data-testid="stExpander"] details summary svg {
+        fill: #d4af37 !important;
+    }
+
+    /* Marco limpio para tablas */
+    div[data-testid="stDataFrame"] {
+        border: 1px solid #334155 !important;
+        border-radius: 10px !important;
+        overflow: hidden !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
 st.markdown('<div class="main-title">🌱 Dashboard SIACON</div>', unsafe_allow_html=True)
-st.markdown('<div class="subtitle">Inteligencia Agroalimentaria · Indicadores Ponderados y Precios SNIIM</div>', unsafe_allow_html=True)
+st.markdown('<div class="subtitle">Producción y Precios SNIIM</div>', unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
 # 2. CATÁLOGOS Y CONSTANTES
@@ -1820,7 +1848,7 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                     st.plotly_chart(fig_sp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_pct_siembra_prod")
 
                 # 3. Diagrama de Gantt Fenológico Interactivo (derivado de datos reales)
-                st.markdown(f"#### 🗓️ Diagrama de Gantt Fenológico por Municipio ({anio_feno_sel} — sin datos inventados)")
+                st.markdown(f"#### 🗓️ Diagrama de Gantt Fenológico por Municipio ({anio_feno_sel})")
                 df_ciclo = calcular_ciclo_y_fenologia_municipal(df_feno_anio, col_anio=col_anio_av)
                 if df_ciclo.empty:
                     st.info("Sin suficientes registros para construir el Gantt fenológico.")
@@ -2240,37 +2268,80 @@ elif modulo_activo == "💲 Precios SNIIM":
                 mk3.metric("🏪 Centrales con información", f"{n_centrales}")
                 mk4.metric("🚨 Alertas activas", f"{len(df_alertas)}", "ALERTA / CRÍTICA")
 
-                # Fila 2: 4 Tarjetas de Ranking Ejecutivo
+                # Fila 2: 4 Tarjetas de Ranking Ejecutivo con estilo oscuro (.sniim-card)
                 rk1, rk2, rk3, rk4 = st.columns(4)
+
+                def _render_rank_card(titulo: str, items: list[tuple[str, str]], variante: str = ""):
+                    filas_html = "".join(
+                        f"<div class='sniim-rank-item'><span>{k}</span><strong>{v}</strong></div>"
+                        for k, v in items
+                    ) or "<div class='sniim-rank-item' style='color:#94a3b8;'>Sin datos</div>"
+                    st.markdown(
+                        f"<div class='sniim-card {variante}'><div class='sniim-card-title'>{titulo}</div>{filas_html}</div>",
+                        unsafe_allow_html=True,
+                    )
+
                 with rk1:
-                    st.markdown("**📈 Mayor incremento semanal**")
-                    for _, r in df_prio.dropna(subset=["Var. Semanal (%)"]).nlargest(3, "Var. Semanal (%)").iterrows():
-                        st.markdown(f"• **{r['Producto']}** (`{r['Var. Semanal (%)']:+.1f}%` · {r['Calidad']})")
+                    top_sem = [
+                        (f"{r['Producto']} <small style='color:#94a3b8;'>({r['Calidad']})</small>", f"<span style='color:#f87171;'>{r['Var. Semanal (%)']:+.1f}%</span>")
+                        for _, r in df_prio.dropna(subset=["Var. Semanal (%)"]).nlargest(3, "Var. Semanal (%)").iterrows()
+                    ]
+                    _render_rank_card("📈 Mayor incremento semanal", top_sem, "sniim-card-crit")
+
                 with rk2:
-                    st.markdown("**🗓️ Mayor incremento mensual**")
-                    for _, r in df_prio.dropna(subset=["Var. Mensual (%)"]).nlargest(3, "Var. Mensual (%)").iterrows():
-                        st.markdown(f"• **{r['Producto']}** (`{r['Var. Mensual (%)']:+.1f}%` · {r['Calidad']})")
+                    top_mes = [
+                        (f"{r['Producto']} <small style='color:#94a3b8;'>({r['Calidad']})</small>", f"<span style='color:#fbbf24;'>{r['Var. Mensual (%)']:+.1f}%</span>")
+                        for _, r in df_prio.dropna(subset=["Var. Mensual (%)"]).nlargest(3, "Var. Mensual (%)").iterrows()
+                    ]
+                    _render_rank_card("🗓️ Mayor incremento mensual", top_mes, "sniim-card-warn")
+
                 with rk3:
-                    st.markdown("**📍 Entidades con más alertas**")
                     prods_alerta = set(df_alertas["Producto"])
                     top_ent_al = df_mon[df_mon["producto"].isin(prods_alerta)].groupby("entidad")["producto"].nunique().nlargest(3)
-                    for ent_n, cnt_a in top_ent_al.items():
-                        st.markdown(f"• **{ent_n}** ({cnt_a} alertas)")
-                with rk4:
-                    st.markdown("**🔥 Incremento sostenido**")
-                    for _, r in df_prio.nlargest(3, "Periodos al Alza").iterrows():
-                        st.markdown(f"• **{r['Producto']}** ({int(r['Periodos al Alza'])} periodos al alza)")
+                    items_ent = [(ent_n, f"<span style='color:#38bdf8;'>{cnt_a} alertas</span>") for ent_n, cnt_a in top_ent_al.items()]
+                    _render_rank_card("📍 Entidades con más alertas", items_ent, "sniim-card-info")
 
-                # Tabla de Priorización Ejecutiva
+                with rk4:
+                    top_racha = [
+                        (r["Producto"], f"<span style='color:#f97316;'>{int(r['Periodos al Alza'])} periodos</span>")
+                        for _, r in df_prio.nlargest(3, "Periodos al Alza").iterrows()
+                    ]
+                    _render_rank_card("🔥 Incremento sostenido", top_racha, "sniim-card-warn")
+
+                # Tabla de Priorización Ejecutiva con formato condicional oscuro
                 st.markdown("#### 📋 Priorización Ejecutiva")
+
+                def _estilo_nivel(val):
+                    if val == "CRÍTICA":
+                        return "background-color: rgba(239, 68, 68, 0.25); color: #fca5a5; font-weight: 700;"
+                    if val == "ALERTA":
+                        return "background-color: rgba(245, 158, 11, 0.25); color: #fcd34d; font-weight: 700;"
+                    return "background-color: rgba(34, 197, 94, 0.18); color: #86efac; font-weight: 600;"
+
+                def _estilo_var(val):
+                    if pd.isna(val):
+                        return "color: #94a3b8;"
+                    if val >= 15:
+                        return "color: #f87171; font-weight: 700;"
+                    if val > 0:
+                        return "color: #fbbf24; font-weight: 600;"
+                    if val < 0:
+                        return "color: #4ade80; font-weight: 600;"
+                    return "color: #cbd5e1;"
+
                 st.dataframe(
-                    df_prio.sort_values(["Nivel", "Var. Semanal (%)"], ascending=[True, False]).style.format({
+                    df_prio.sort_values(["Nivel", "Var. Semanal (%)"], ascending=[True, False])
+                    .style.format({
                         "Precio Actual ($/kg)": "${:,.2f}",
                         "Var. Semanal (%)": "{:+.1f}%",
                         "Var. Mensual (%)": "{:+.1f}%",
                         "Var. Anual (%)": "{:+.1f}%",
-                    }, na_rep="—"),
-                    use_container_width=True, hide_index=True, height=320,
+                    }, na_rep="—")
+                    .map(_estilo_nivel, subset=["Nivel"])
+                    .map(_estilo_var, subset=["Var. Semanal (%)", "Var. Mensual (%)", "Var. Anual (%)"]),
+                    use_container_width=True,
+                    hide_index=True,
+                    height=340,
                 )
 
                 d_sn1, d_sn2 = st.columns(2)
