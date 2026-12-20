@@ -2483,12 +2483,28 @@ elif modulo_activo == "💲 Precios SNIIM":
             ])
 
             with tab_pron:
+                # No mezclar precios de productos o calidades distintas en un único pronóstico.
+                productos_pron = sorted(df_sn["producto"].dropna().astype(str).unique().tolist())
+                producto_pron_sel = st.selectbox("Producto para la tendencia y pronóstico", productos_pron, key="sniim_producto_pron")
+                df_sn_producto = df_sn[df_sn["producto"].astype(str) == producto_pron_sel].copy()
+                calidades_pron = sorted(df_sn_producto["calidad"].dropna().astype(str).unique().tolist()) if "calidad" in df_sn_producto.columns else []
+                if calidades_pron:
+                    calidad_pron_sel = st.selectbox("Calidad", calidades_pron, key="sniim_calidad_pron")
+                    df_sn_pron = df_sn_producto[df_sn_producto["calidad"].astype(str) == calidad_pron_sel].copy()
+                else:
+                    df_sn_pron = df_sn_producto
+                # Mediana diaria de cotizaciones para un producto y calidad específicos.
+                # No es un promedio ponderado por volumen; se informa el número de cotizaciones.
                 serie_completa = (
-                    df_sn.groupby("fecha", as_index=False)["precio_promedio"]
-                    .mean()
+                    df_sn_pron.dropna(subset=["fecha", "precio_promedio"])
+                    .groupby("fecha", as_index=False)
+                    .agg(precio_promedio=("precio_promedio", "median"), n_cotizaciones=("precio_promedio", "count"))
                     .sort_values("fecha")
                     .reset_index(drop=True)
                 )
+                if serie_completa.empty:
+                    st.warning("No hay cotizaciones válidas para construir la serie de precios.")
+                    st.stop()
                 fecha_min_hist = serie_completa["fecha"].min()
                 fecha_max_hist = serie_completa["fecha"].max()
                 total_dias_disp = max(1, int((fecha_max_hist - fecha_min_hist).days) + 1)
@@ -2510,7 +2526,7 @@ elif modulo_activo == "💲 Precios SNIIM":
                         st.caption(f"📆 Histórico disponible: {total_dias_disp} día(s)")
                 with pr_c2:
                     dias_pronostico = st.slider(
-                        "🔮 Horizonte de pronóstico (días futuros)",
+                        "🔮 Horizonte de pronóstico (periodos futuros)",
                         3, 30, 10, 1,
                         key="sniim_dias_pronostico",
                     )
@@ -2526,10 +2542,11 @@ elif modulo_activo == "💲 Precios SNIIM":
                 if serie_diaria.empty:
                     serie_diaria = serie_completa.copy()
 
+                st.caption(f"Producto: **{producto_pron_sel}** | Calidad: **{calidad_pron_sel if calidades_pron else 'No especificada'}** | Agregación: mediana de cotizaciones por fecha (no ponderada por volumen).")
                 st.caption(
                     f"🗓️ Periodo graficado: **{serie_diaria['fecha'].min().strftime('%Y-%m-%d')}** "
                     f"al **{serie_diaria['fecha'].max().strftime('%Y-%m-%d')}** "
-                    f"({len(serie_diaria)} observaciones)."
+                    f"({len(serie_diaria)} fechas; mediana diaria de cotizaciones)."
                 )
 
                 serie_diaria["media_movil_8"] = serie_diaria["precio_promedio"].rolling(window=8, min_periods=1).mean()
@@ -2543,14 +2560,18 @@ elif modulo_activo == "💲 Precios SNIIM":
 
                 y_fut, banda_sup, banda_inf, pendiente = pronosticar_holt_amortiguado(y_t, dias_pronostico)
                 ultima_fecha = serie_diaria["fecha"].max()
-                fechas_fut = pd.date_range(start=ultima_fecha + pd.Timedelta(days=1), periods=dias_pronostico, freq="D")
+                # El modelo opera por observación; usa el intervalo mediano observado para fechar el pronóstico.
+                _delta_dias = serie_diaria["fecha"].sort_values().diff().dt.days.dropna()
+                _paso_dias = max(1, int(round(_delta_dias.median()))) if not _delta_dias.empty else 1
+                fechas_fut = pd.date_range(start=ultima_fecha + pd.Timedelta(days=_paso_dias), periods=dias_pronostico, freq=f"{_paso_dias}D")
+                dias_estimados_pronostico = _paso_dias * dias_pronostico
                 precio_pron_final = float(y_fut[-1]) if len(y_fut) > 0 else precio_actual
 
                 k1, k2, k3, k4 = st.columns(4)
-                k1.metric(f"Precio actual ({unidad_sel_sniim})", f"${precio_actual:,.2f}")
-                k2.metric("Media histórica", f"${media_hist:,.2f}", f"{((precio_actual - media_hist) / media_hist * 100):+.1f}%" if media_hist else None)
-                k3.metric(f"Pronóstico Holt (+{dias_pronostico} días)", f"${precio_pron_final:,.2f}", f"{(precio_pron_final - precio_actual):+.2f}")
-                k4.metric("Tendencia amortiguada", f"{pendiente:+.2f} $/día")
+                k1.metric(f"Precio mediano actual ({unidad_sel_sniim})", f"${precio_actual:,.2f}")
+                k2.metric("Promedio de medianas diarias", f"${media_hist:,.2f}", f"{((precio_actual - media_hist) / media_hist * 100):+.1f}%" if media_hist > 0 else None)
+                k3.metric(f"Pronóstico Holt (+{dias_pronostico} periodos)", f"${precio_pron_final:,.2f}", f"{(precio_pron_final - precio_actual):+.2f}")
+                k4.metric("Tendencia amortiguada", f"{pendiente:+.2f} $/observación")
 
                 # Cruce SIACON + SNIIM con alto contraste
                 if pmr_siacon_referencia and ("kilo" in unidad_sel_sniim.lower() or "kg" in unidad_sel_sniim.lower()):
@@ -2597,7 +2618,7 @@ elif modulo_activo == "💲 Precios SNIIM":
                         f"""
                         <div class="alerta-preventiva-box">
                             🟡 <strong>ALERTA PREVENTIVA (CAÍDA PROYECTADA):</strong> El modelo Holt proyecta alcanzar
-                            <strong>${precio_pron_final:,.2f}</strong> en {dias_pronostico} días
+                            <strong>${precio_pron_final:,.2f}</strong> en aproximadamente {dias_estimados_pronostico} días
                             (por debajo del piso de <strong>${piso_critico:,.2f}</strong>).
                         </div>
                         """,
@@ -2608,7 +2629,7 @@ elif modulo_activo == "💲 Precios SNIIM":
                         f"""
                         <div class="alerta-preventiva-box">
                             🟡 <strong>ALERTA PREVENTIVA (ALZA PROYECTADA):</strong> El modelo Holt proyecta alcanzar
-                            <strong>${precio_pron_final:,.2f}</strong> en {dias_pronostico} días
+                            <strong>${precio_pron_final:,.2f}</strong> en aproximadamente {dias_estimados_pronostico} días
                             (por encima del techo de <strong>${techo_critico:,.2f}</strong>).
                         </div>
                         """,
@@ -2618,7 +2639,7 @@ elif modulo_activo == "💲 Precios SNIIM":
                     st.markdown(
                         f"""
                         <div class="alerta-estable-box">
-                            🟢 <strong>COMERCIALIZACIÓN ESTABLE:</strong> El pronóstico a {dias_pronostico} días
+                            🟢 <strong>COMERCIALIZACIÓN ESTABLE:</strong> El pronóstico a {dias_pronostico} periodos (aprox. {dias_estimados_pronostico} días)
                             (<strong>${precio_pron_final:,.2f}</strong>) se mantiene dentro del rango normal
                             (<strong>${piso_critico:,.2f} – ${techo_critico:,.2f}</strong>).
                         </div>
@@ -2627,13 +2648,13 @@ elif modulo_activo == "💲 Precios SNIIM":
                     )
 
                 fig_precio = go.Figure()
-                fig_precio.add_trace(go.Scatter(x=serie_diaria["fecha"], y=serie_diaria["precio_promedio"], name="Precio promedio histórico", mode="lines", line=dict(color="#38bdf8", width=2)))
-                fig_precio.add_trace(go.Scatter(x=serie_diaria["fecha"], y=serie_diaria["media_movil_8"], name="Promedio móvil (8 obs.)", mode="lines", line=dict(color="#d4af37", width=2.5)))
+                fig_precio.add_trace(go.Scatter(x=serie_diaria["fecha"], y=serie_diaria["precio_promedio"], name="Mediana diaria histórica", mode="lines", line=dict(color="#38bdf8", width=2)))
+                fig_precio.add_trace(go.Scatter(x=serie_diaria["fecha"], y=serie_diaria["media_movil_8"], name="Media móvil de medianas (8 fechas)", mode="lines", line=dict(color="#d4af37", width=2.5)))
                 if len(fechas_fut) > 0:
-                    fig_precio.add_trace(go.Scatter(x=list(fechas_fut) + list(fechas_fut[::-1]), y=list(banda_sup) + list(banda_inf[::-1]), fill="toself", fillcolor="rgba(249, 115, 22, 0.18)", line=dict(color="rgba(255,255,255,0)"), name="Rango estimado (80%)", hoverinfo="skip"))
-                    fig_precio.add_trace(go.Scatter(x=[serie_diaria["fecha"].iloc[-1]] + list(fechas_fut), y=[precio_actual] + list(y_fut), name=f"Pronóstico Holt ({dias_pronostico} días)", mode="lines+markers", line=dict(color="#f97316", width=2.8, dash="dash"), marker=dict(size=6, color="#f97316")))
+                    fig_precio.add_trace(go.Scatter(x=list(fechas_fut) + list(fechas_fut[::-1]), y=list(banda_sup) + list(banda_inf[::-1]), fill="toself", fillcolor="rgba(249, 115, 22, 0.18)", line=dict(color="rgba(255,255,255,0)"), name="Banda aproximada del modelo (no calibrada)", hoverinfo="skip"))
+                    fig_precio.add_trace(go.Scatter(x=[serie_diaria["fecha"].iloc[-1]] + list(fechas_fut), y=[precio_actual] + list(y_fut), name=f"Pronóstico Holt ({dias_pronostico} periodos)", mode="lines+markers", line=dict(color="#f97316", width=2.8, dash="dash"), marker=dict(size=6, color="#f97316")))
 
-                fig_precio.add_hline(y=media_hist, line_dash="dot", line_color="#22c55e", annotation_text=f"Media: ${media_hist:,.2f}", annotation_font_color="#22c55e")
+                fig_precio.add_hline(y=media_hist, line_dash="dot", line_color="#22c55e", annotation_text=f"Promedio de medianas: ${media_hist:,.2f}", annotation_font_color="#22c55e")
                 fig_precio.add_hline(y=piso_critico, line_dash="dash", line_color="#ef4444", annotation_text=f"Piso crítico: ${piso_critico:,.2f}", annotation_font_color="#ef4444")
                 fig_precio.add_hline(y=techo_critico, line_dash="dash", line_color="#f59e0b", annotation_text=f"Techo crítico: ${techo_critico:,.2f}", annotation_font_color="#f59e0b")
 
@@ -3281,8 +3302,18 @@ elif modulo_activo == "🌎 Balanza Comercial":
                                 df_pm_agg["anio_str"] = df_pm_agg["anio"].astype(str)
 
                                 df_pm_agg = df_pm_agg.sort_values(["mes", "anio"])
-                                df_pm_agg["var_exp_pct"] = df_pm_agg.groupby("mes")["exp_m"].pct_change() * 100.0
-                                df_pm_agg["var_imp_pct"] = df_pm_agg.groupby("mes")["imp_m"].pct_change() * 100.0
+                                # Solo calcula variación interanual cuando existe el año calendario inmediato anterior.
+                                for _var, _col in (("var_exp_pct", "exp_m"), ("var_imp_pct", "imp_m")):
+                                    _prev = df_pm_agg[["anio", "mes", _col]].copy()
+                                    _prev["anio"] = _prev["anio"] + 1
+                                    _prev = _prev.rename(columns={_col: "_valor_prev"})
+                                    df_pm_agg = df_pm_agg.merge(_prev, on=["anio", "mes"], how="left")
+                                    df_pm_agg[_var] = np.where(
+                                        df_pm_agg["_valor_prev"].notna() & (df_pm_agg["_valor_prev"] != 0),
+                                        (df_pm_agg[_col] / df_pm_agg["_valor_prev"] - 1) * 100.0,
+                                        np.nan,
+                                    )
+                                    df_pm_agg = df_pm_agg.drop(columns=["_valor_prev"])
 
                                 flujo_graf_m = st.selectbox("🔎 Variable a graficar", ["Exportaciones (MDD)", "Importaciones (MDD)", "Saldo (MDD)"], key="bal_m_var_graf")
                                 col_y_m = {"Exportaciones (MDD)": "exp_m", "Importaciones (MDD)": "imp_m", "Saldo (MDD)": "saldo_m"}[flujo_graf_m]
@@ -3311,7 +3342,7 @@ elif modulo_activo == "🌎 Balanza Comercial":
                                     .style.format({
                                         "Exportaciones (MDD)": "${:,.1f}", "Importaciones (MDD)": "${:,.1f}",
                                         "Saldo (MDD)": "${:+,.1f}", "Var. Exp (%)": "{:+.1f}%", "Var. Imp (%)": "{:+.1f}%",
-                                    }, na_rep="Base"),
+                                    }, na_rep="N/D"),
                                     use_container_width=True, hide_index=True,
                                 )
                         else:
@@ -3334,9 +3365,16 @@ elif modulo_activo == "🌎 Balanza Comercial":
                                 df_ac_agg = df_ac.groupby("anio", as_index=False)[["exp_m", "imp_m"]].sum().sort_values("anio")
                                 df_ac_agg["saldo_m"] = df_ac_agg["exp_m"] - df_ac_agg["imp_m"]
                                 df_ac_agg["comercio_m"] = df_ac_agg["exp_m"] + df_ac_agg["imp_m"]
-                                df_ac_agg["var_exp_pct"] = df_ac_agg["exp_m"].pct_change() * 100.0
-                                df_ac_agg["var_imp_pct"] = df_ac_agg["imp_m"].pct_change() * 100.0
-                                df_ac_agg["var_saldo_m"] = df_ac_agg["saldo_m"].diff()
+                                # La variación solo es interanual si el año previo está presente y no es cero.
+                                df_ac_agg["anio_previo"] = df_ac_agg["anio"] - 1
+                                _prev_ac = df_ac_agg[["anio", "exp_m", "imp_m", "saldo_m"]].copy()
+                                _prev_ac["anio"] = _prev_ac["anio"] + 1
+                                _prev_ac = _prev_ac.rename(columns={"exp_m": "exp_prev", "imp_m": "imp_prev", "saldo_m": "saldo_prev"})
+                                df_ac_agg = df_ac_agg.merge(_prev_ac, on="anio", how="left")
+                                df_ac_agg["var_exp_pct"] = np.where(df_ac_agg["exp_prev"].notna() & (df_ac_agg["exp_prev"] != 0), (df_ac_agg["exp_m"] / df_ac_agg["exp_prev"] - 1) * 100.0, np.nan)
+                                df_ac_agg["var_imp_pct"] = np.where(df_ac_agg["imp_prev"].notna() & (df_ac_agg["imp_prev"] != 0), (df_ac_agg["imp_m"] / df_ac_agg["imp_prev"] - 1) * 100.0, np.nan)
+                                df_ac_agg["var_saldo_m"] = df_ac_agg["saldo_m"] - df_ac_agg["saldo_prev"]
+                                df_ac_agg = df_ac_agg.drop(columns=["anio_previo", "exp_prev", "imp_prev", "saldo_prev"])
                                 df_ac_agg["Periodo"] = df_ac_agg["anio"].astype(str).map(lambda a: f"Ene–{MESES_NOM[mes_corte_ac][:3]} {a}")
 
                                 fig_ac = go.Figure()
@@ -3372,6 +3410,14 @@ elif modulo_activo == "🌎 Balanza Comercial":
                 anio_ant = anio_act - 1
                 df_act = df_bf[df_bf["anio"] == anio_act].copy()
                 df_ant = df_bf[df_bf["anio"] == anio_ant].copy()
+                periodo_comparacion = "año completo"
+                if "mes" in df_bf.columns and not df_act.empty:
+                    meses_act = pd.to_numeric(df_act["mes"], errors="coerce").dropna()
+                    if not meses_act.empty:
+                        mes_corte_act = int(meses_act.max())
+                        df_act = df_act[pd.to_numeric(df_act["mes"], errors="coerce") <= mes_corte_act].copy()
+                        df_ant = df_ant[pd.to_numeric(df_ant["mes"], errors="coerce") <= mes_corte_act].copy()
+                        periodo_comparacion = f"enero–{MESES_NOM.get(mes_corte_act, str(mes_corte_act))}"
 
                 df_act["subsector"] = df_act["capitulo"].apply(clasificar_subsector_agro)
                 exp_act = float(df_act.loc[df_act["flujo"].str.lower().str.contains("export"), "valor_usd"].sum()) / 1e6
@@ -3384,11 +3430,13 @@ elif modulo_activo == "🌎 Balanza Comercial":
                     imp_ant = float(df_ant.loc[df_ant["flujo"].str.lower().str.contains("import"), "valor_usd"].sum()) / 1e6
                     saldo_ant = exp_ant - imp_ant
                     dif_saldo = saldo_act - saldo_ant
-                    pct_exp = ((exp_act - exp_ant) / exp_ant * 100) if exp_ant else 0.0
-                    pct_imp = ((imp_act - imp_ant) / imp_ant * 100) if imp_ant else 0.0
+                    pct_exp = ((exp_act - exp_ant) / exp_ant * 100) if exp_ant != 0 else np.nan
+                    pct_imp = ((imp_act - imp_ant) / imp_ant * 100) if imp_ant != 0 else np.nan
+                    _txt_pct_exp = f"{pct_exp:+.1f}%" if pd.notna(pct_exp) else "N/D (base cero o faltante)"
+                    _txt_pct_imp = f"{pct_imp:+.1f}%" if pd.notna(pct_imp) else "N/D (base cero o faltante)"
                     texto_comp = (
-                        f" Respecto a <strong>{anio_ant}</strong>, el saldo varió en <strong>${dif_saldo:+,.1f} MDD</strong>, "
-                        f"con exportaciones cambiando <strong>{pct_exp:+.1f}%</strong> e importaciones <strong>{pct_imp:+.1f}%</strong>."
+                        f" En la comparación equivalente ({periodo_comparacion}) respecto a <strong>{anio_ant}</strong>, el saldo varió en <strong>${dif_saldo:+,.1f} MDD</strong>, "
+                        f"con exportaciones cambiando <strong>{_txt_pct_exp}</strong> e importaciones <strong>{_txt_pct_imp}</strong>."
                     )
 
                 tipo_saldo = "superávit" if saldo_act >= 0 else "déficit"
@@ -3770,7 +3818,16 @@ elif modulo_activo == "🐛 Monitor Fitosanitario":
             "`riesgo_fitosanitario_municipal.parquet` al bucket `agro-datos` en Supabase Storage."
         )
     else:
-        fecha_calc_fito = str(df_fito_raw["fecha_calculo"].max()) if "fecha_calculo" in df_fito_raw.columns else "N/D"
+        if "fecha_calculo" in df_fito_raw.columns:
+            _fecha_fito_dt = pd.to_datetime(df_fito_raw["fecha_calculo"], errors="coerce")
+            if _fecha_fito_dt.notna().any():
+                _ultima_calc_fito = _fecha_fito_dt.max()
+                df_fito_raw = df_fito_raw.loc[_fecha_fito_dt.eq(_ultima_calc_fito)].copy()
+                fecha_calc_fito = _ultima_calc_fito.strftime("%Y-%m-%d")
+            else:
+                fecha_calc_fito = "N/D"
+        else:
+            fecha_calc_fito = "N/D"
         st.caption(f"🗓️ Último cálculo epidemiológico: **{fecha_calc_fito}** | Motor: Seno Simple (GDD) + Humedad Relativa + Ventana Fenológica SIAP.")
 
         ft_c1, ft_c2, ft_c3, ft_c4 = st.columns([1.2, 1.1, 1.3, 1.0])
@@ -3801,27 +3858,35 @@ elif modulo_activo == "🐛 Monitor Fitosanitario":
         if df_ft.empty:
             st.warning("Sin alertas fitosanitarias para esta combinación de filtros.")
         else:
-            # KPIs ejecutivos
-            muns_mon = int(df_ft[["estado", "municipio"]].drop_duplicates().shape[0])
-            n_crit_alt = int(df_ft["nivel_riesgo"].isin(["CRÍTICO", "ALTO"]).sum())
-            ha_riesgo = float(
-                df_ft[df_ft["nivel_riesgo"].isin(["CRÍTICO", "ALTO"])]
-                .drop_duplicates(subset=["estado", "municipio", "cultivo"])["sembrada_ha"]
-                .sum()
-            )
-            prom_prog = float(df_ft["progreso_pct"].mean())
+            # KPIs ejecutivos: contar alertas únicas y superficie una sola vez por municipio-cultivo.
+            claves_alerta = [c for c in ("estado", "municipio", "cultivo", "riesgo", "tipo") if c in df_ft.columns]
+            df_alertas_unicas = df_ft.drop_duplicates(subset=claves_alerta) if claves_alerta else df_ft.copy()
+            muns_mon = int(df_ft[[c for c in ("estado", "municipio") if c in df_ft.columns]].drop_duplicates().shape[0]) if {"estado", "municipio"}.issubset(df_ft.columns) else 0
+            n_crit_alt = int(df_alertas_unicas["nivel_riesgo"].isin(["CRÍTICO", "ALTO"]).sum()) if "nivel_riesgo" in df_alertas_unicas else 0
+            if {"estado", "municipio", "cultivo", "nivel_riesgo", "sembrada_ha"}.issubset(df_ft.columns):
+                df_sup = df_ft.assign(_es_alto=df_ft["nivel_riesgo"].isin(["CRÍTICO", "ALTO"]))
+                df_sup = df_sup.groupby(["estado", "municipio", "cultivo"], dropna=False).agg(
+                    en_riesgo=("_es_alto", "max"), sembrada_ha=("sembrada_ha", "max")
+                ).reset_index()
+                ha_riesgo = float(df_sup.loc[df_sup["en_riesgo"], "sembrada_ha"].sum(min_count=1))
+                ha_riesgo = 0.0 if pd.isna(ha_riesgo) else ha_riesgo
+            else:
+                ha_riesgo = float("nan")
+            df_prog = df_alertas_unicas if "progreso_pct" in df_alertas_unicas else pd.DataFrame()
+            prom_prog = float(pd.to_numeric(df_prog.get("progreso_pct"), errors="coerce").mean()) if not df_prog.empty else float("nan")
 
             fk1, fk2, fk3, fk4 = st.columns(4)
             fk1.metric("🏘️ Municipios monitoreados", f"{muns_mon:,}")
             fk2.metric("🚨 Alertas Críticas / Altas", f"{n_crit_alt:,}")
-            fk3.metric("🌾 Superficie en riesgo alto (ha)", f"{ha_riesgo:,.0f}")
-            fk4.metric("🌡️ Progreso térmico promedio", f"{prom_prog:.1f}%")
+            fk3.metric("🌾 Superficie en riesgo alto (ha)", f"{ha_riesgo:,.0f}" if pd.notna(ha_riesgo) else "N/D")
+            fk4.metric("🌡️ Progreso térmico promedio", f"{prom_prog:.1f}%" if pd.notna(prom_prog) else "N/D")
 
             col_map_ft, col_bar_ft = st.columns([1.45, 1.0])
 
             # 1. Mapa municipal de riesgo (máximo progreso_pct por municipio)
             with col_map_ft:
-                st.markdown("#### 🗺️ Mapa Municipal de Presión Biológica (% Avance GDD)")
+                st.markdown("#### 🗺️ Mapa Municipal de Nivel de Riesgo")
+                st.caption("El color representa la categoría de riesgo. El avance GDD se conserva como dato emergente; los municipios sin registro aparecen en gris.")
                 if geo_municipios_data is None or geo_estados_data is None:
                     st.info("No se cargaron los GeoJSON municipales en el repositorio.")
                 else:
@@ -3838,12 +3903,20 @@ elif modulo_activo == "🐛 Monitor Fitosanitario":
                             n = n.replace(orig, rep)
                         return n.strip()
 
+                    # Prioriza la severidad epidemiológica, no el mayor avance GDD.
+                    _orden_riesgo = {"SIN DATO": 0, "BAJO": 1, "MEDIO": 2, "ALTO": 3, "CRÍTICO": 4}
+                    df_ft_map = df_ft.copy()
+                    df_ft_map["_prioridad_riesgo"] = df_ft_map["nivel_riesgo"].astype(str).str.upper().map(_orden_riesgo).fillna(0)
                     df_ft_map = (
-                        df_ft.sort_values("progreso_pct", ascending=False)
+                        df_ft_map.sort_values(["_prioridad_riesgo", "progreso_pct"], ascending=[False, False], na_position="last")
                         .drop_duplicates(subset=["estado", "municipio"])
                         .copy()
                     )
                     df_ft_map["estado_limpio"] = df_ft_map["estado"].apply(_norm_fito)
+                    # Si el Parquet incluye clave geoestadística, úsala como llave primaria.
+                    _col_cve_ft = next((c for c in ("CVEGEO", "cvegeo", "cve_geo", "clave_mun") if c in df_ft_map.columns), None)
+                    if _col_cve_ft:
+                        df_ft_map["_cvegeo_join"] = df_ft_map[_col_cve_ft].astype("string").str.replace(r"\D", "", regex=True).str.zfill(5)
 
                     mapa_est_cve = {
                         (f["properties"].get("CVEGEO") or f["properties"].get("CVE_ENT")): (
@@ -3854,35 +3927,34 @@ elif modulo_activo == "🐛 Monitor Fitosanitario":
                     geo_recs_ft = []
                     for f in geo_municipios_data["features"]:
                         cve_e = f["properties"].get("CVE_ENT") or f["properties"].get("CVEGEO", "")[:2]
+                        _cvegeo_geo = f["properties"].get("CVEGEO") or f["properties"].get("CVE_MUN") or ""
                         geo_recs_ft.append({
-                            "id": f["id"],
+                            "id": f.get("id") or _cvegeo_geo,
+                            "_cvegeo_join": str(_cvegeo_geo).zfill(5) if _cvegeo_geo else "",
                             "municipio": f["properties"].get("NOMGEO", ""),
                             "estado_limpio": _norm_fito(mapa_est_cve.get(cve_e, "")),
                         })
 
-                    df_plot_ft = pd.merge(
-                        pd.DataFrame(geo_recs_ft),
-                        df_ft_map,
-                        on=["municipio", "estado_limpio"],
-                        how="left",
-                    )
-                    df_plot_ft["progreso_pct"] = df_plot_ft["progreso_pct"].fillna(0.0)
+                    _geo_ft_df = pd.DataFrame(geo_recs_ft)
+                    if _col_cve_ft and _geo_ft_df["_cvegeo_join"].ne("").any():
+                        df_plot_ft = pd.merge(_geo_ft_df, df_ft_map, on="_cvegeo_join", how="left", suffixes=("", "_dato"))
+                    else:
+                        df_plot_ft = pd.merge(
+                            _geo_ft_df.drop(columns=["_cvegeo_join"]),
+                            df_ft_map.drop(columns=["_cvegeo_join"], errors="ignore"),
+                            on=["municipio", "estado_limpio"],
+                            how="left",
+                        )
+                    df_plot_ft["nivel_riesgo"] = df_plot_ft["nivel_riesgo"].fillna("SIN DATO").astype(str).str.upper()
                     df_plot_ft["riesgo"] = df_plot_ft["riesgo"].fillna("Sin alerta")
-                    df_plot_ft["nivel_riesgo"] = df_plot_ft["nivel_riesgo"].fillna("SIN DATO")
 
                     fig_ft_map = px.choropleth(
                         df_plot_ft,
                         geojson=geo_municipios_data,
                         locations="id",
-                        color="progreso_pct",
-                        color_continuous_scale=[
-                            [0.00, "#1e293b"],
-                            [0.25, "#22c55e"],
-                            [0.55, "#facc15"],
-                            [0.80, "#f97316"],
-                            [1.00, "#ef4444"],
-                        ],
-                        range_color=(0, 100),
+                        color="nivel_riesgo",
+                        category_orders={"nivel_riesgo": ["SIN DATO", "BAJO", "MEDIO", "ALTO", "CRÍTICO"]},
+                        color_discrete_map={"SIN DATO": "#64748b", "BAJO": "#22c55e", "MEDIO": "#facc15", "ALTO": "#f97316", "CRÍTICO": "#ef4444"},
                         hover_name="municipio",
                         hover_data={
                             "progreso_pct": ":.1f",
@@ -3899,14 +3971,16 @@ elif modulo_activo == "🐛 Monitor Fitosanitario":
                     fig_ft_map.update_layout(
                         height=460, margin=dict(l=5, r=5, t=10, b=5),
                         paper_bgcolor="#0b1325", plot_bgcolor="#0b1325", font=dict(color="#ffffff"),
-                        coloraxis_colorbar=dict(title="% GDD", len=0.75, thickness=12),
+                        legend_title_text="Nivel de riesgo",
                     )
                     st.plotly_chart(fig_ft_map, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="fito_mapa_mun")
 
             # 2. Top 15 alertas por municipio
             with col_bar_ft:
                 st.markdown("#### 🔥 Top 15 Alertas Activas")
-                df_top_ft = df_ft.sort_values("progreso_pct", ascending=False).head(15).copy()
+                df_top_ft = df_alertas_unicas.copy()
+                df_top_ft["_prioridad_top"] = df_top_ft["nivel_riesgo"].astype(str).str.upper().map({"BAJO": 1, "MEDIO": 2, "ALTO": 3, "CRÍTICO": 4}).fillna(0)
+                df_top_ft = df_top_ft.sort_values(["_prioridad_top", "progreso_pct"], ascending=[False, False], na_position="last").head(15).copy()
                 df_top_ft["etq"] = df_top_ft["municipio"].astype(str) + " · " + df_top_ft["riesgo"].astype(str).str.slice(0, 18)
 
                 fig_ft_bar = px.bar(
