@@ -23,6 +23,8 @@ from analytics import (
     ETIQUETAS_18_MESES,
     calcular_ciclo_y_fenologia_municipal,
     COLORES_FENOLOGIA,
+    exportar_excel_ejecutivo,
+    generar_grafica_png_sniim,
 )
 from db import (
     cargar_catalogos_siacon,
@@ -34,7 +36,6 @@ from db import (
     consultar_sniim_filtrado,
     cargar_balanza_mensual,
     cargar_avance_agricola,
-    cargar_resumen_ejecutivo_sniim,
     cargar_resumen_ejecutivo_sniim,
     cargar_riesgo_fitosanitario,
 )
@@ -295,6 +296,42 @@ st.markdown("""
         border: 1px solid #166534 !important;
         border-left: 5px solid #22c55e !important;
     }
+    div[data-testid="stAlert"]:has(svg[data-testid="stAlertSuccessIcon"]),
+    div[data-baseweb="notification"][kind="positive"] {
+        background-color: #0d2b1e !important;
+        border: 1px solid #166534 !important;
+        border-left: 5px solid #22c55e !important;
+    }
+
+    /* === PEGA AQUÍ LOS NUEVOS ESTILOS DEL MONITOR SNIIM === */
+    .sniim-card {
+        background-color: #162033;
+        border: 1px solid #334155;
+        border-left: 4px solid #22c55e;
+        border-radius: 10px;
+        padding: 14px 16px;
+        height: 100%;
+    }
+    .sniim-card-crit { border-left-color: #ef4444; }
+    .sniim-card-warn { border-left-color: #f59e0b; }
+    .sniim-card-info { border-left-color: #38bdf8; }
+    .sniim-card-title {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        color: #94a3b8 !important;
+        margin-bottom: 10px;
+    }
+    .sniim-rank-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 6px 0;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+        font-size: 13px;
+    }
+    .sniim-rank-item:last-child { border-bottom: none; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -1704,29 +1741,29 @@ with tab_avance:
 
             col_val_activa = col_real if modo_calculo_av.startswith("📆") else col_acum
 
-        tab_av_ev, tab_av_comp, tab_av_feno = st.tabs([
-            f"📈 Evolución Temporal con Desglose Sankey ({etiqueta_anio_av})",
-            f"📅 Comparativa Mensual y Acumulado ({etiqueta_anio_av})",
-            "🌱 Municipios, Ciclo Productivo y Gantt Fenológico",
-        ])
+            tab_av_ev, tab_av_comp, tab_av_feno = st.tabs([
+                f"📈 Evolución Temporal con Desglose Sankey ({etiqueta_anio_av})",
+                f"📅 Comparativa Mensual y Acumulado ({etiqueta_anio_av})",
+                "🌱 Municipios, Ciclo Productivo y Gantt Fenológico",
+            ])
 
-        with tab_av_feno:
-            f_c1, f_c2, f_c3 = st.columns([1.0, 1.2, 1.0])
-            with f_c1:
-                anio_feno_sel = st.selectbox(f"📅 {etiqueta_anio_av}", sorted(anios_av_disp, reverse=True), key="av_feno_anio")
-            with f_c2:
-                meses_feno_disp = sorted([int(m) for m in df_av_calc["mes_idx_agricola"].dropna().unique() if 1 <= int(m) <= 18])
-                mes_feno_sel = st.selectbox(
-                    "📆 Mes específico de siembra",
-                    options=meses_feno_disp,
-                    index=min(len(meses_feno_disp) - 1, 6),
-                    format_func=lambda m: f"Mes {m}: {ETIQUETAS_18_MESES.get(m, str(m))}",
-                    key="av_feno_mes",
-                )
-            with f_c3:
-                top_n_mun_feno = st.slider("🏆 Top municipios", 5, 25, 12, 1, key="av_feno_top")
+            with tab_av_feno:
+                f_c1, f_c2, f_c3 = st.columns([1.0, 1.2, 1.0])
+                with f_c1:
+                    anio_feno_sel = st.selectbox(f"📅 {etiqueta_anio_av}", sorted(anios_av_disp, reverse=True), key="av_feno_anio")
+                with f_c2:
+                    meses_feno_disp = sorted([int(m) for m in df_av_calc["mes_idx_agricola"].dropna().unique() if 1 <= int(m) <= 18])
+                    mes_feno_sel = st.selectbox(
+                        "📆 Mes específico de siembra",
+                        options=meses_feno_disp,
+                        index=min(len(meses_feno_disp) - 1, 6),
+                        format_func=lambda m: f"Mes {m}: {ETIQUETAS_18_MESES.get(m, str(m))}",
+                        key="av_feno_mes",
+                    )
+                with f_c3:
+                    top_n_mun_feno = st.slider("🏆 Top municipios", 5, 25, 12, 1, key="av_feno_top")
 
-            df_feno_anio = df_av_calc[df_av_calc[col_anio_av] == anio_feno_sel].copy()
+                df_feno_anio = df_av_calc[df_av_calc[col_anio_av] == anio_feno_sel].copy()
 
             # 1. Gráfica horizontal: Municipios que siembran en el mes específico
             df_siem_mes = (
@@ -2110,13 +2147,22 @@ with tab_avance:
                         hide_index=True,
                     )
 
+                    xlsx_av = exportar_excel_ejecutivo(
+                        df_m_agg[["mes_nom", col_anio_av, col_real, col_acum]].rename(columns={"mes_nom": "Mes", col_anio_av: etiqueta_anio_av, col_real: f"Mensual Real ({unidad_av})", col_acum: f"Acumulado ({unidad_av})"}),
+                        f"Avance de Siembras y Cosechas — {av_metrica_lbl}",
+                        "Avance_Agricola",
+                    )
+                    if xlsx_av:
+                        st.download_button("⬇️ Descargar Avance Agrícola (Excel Ejecutivo)", data=xlsx_av, file_name="avance_siembras_cosechas.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_avance_xlsx")
+
 with tab_sniim:
     # =============================================================================
     # 6. SECCIÓN 3: PRECIOS SNIIM (CONSULTA BAJO DEMANDA + CONTROL DE UNIDAD + HOLT)
     # =============================================================================
     st.markdown("---")
     st.markdown("<h4 style='color: #d4af37 !important;'>3. Precios SNIIM: Pronóstico Amortiguado, Alertas Preventivas y Análisis Multi-Fecha</h4>", unsafe_allow_html=True)
-
+ 
+    
     meta_sniim = cargar_metadata_sniim()
 
     if not meta_sniim:
@@ -2224,6 +2270,12 @@ with tab_sniim:
                     }, na_rep="—"),
                     use_container_width=True, hide_index=True, height=320,
                 )
+
+                d_sn1, d_sn2 = st.columns(2)
+                with d_sn1:
+                    xlsx_prio = exportar_excel_ejecutivo(df_prio, "Monitor Nacional de Precios SNIIM — Priorización Ejecutiva", "Priorizacion_SNIIM")
+                    if xlsx_prio:
+                        st.download_button("⬇️ Descargar Priorización (Excel Ejecutivo)", data=xlsx_prio, file_name="monitor_precios_sniim.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_sniim_exec_xlsx")
 
                 # Dispersión: Precio vs Variación diaria (%)
                 st.markdown("#### 🔵 Dispersión: Precio vs. Variación Diaria (%)")
@@ -2817,6 +2869,9 @@ with tab_sniim:
                     xlsx_hist = df_a_excel_bytes(df_hist_exp, "Historico_SNIIM")
                     if xlsx_hist:
                         st.download_button("⬇️ Descargar Histórico (Excel)", data=xlsx_hist, file_name="sniim_historico_filtrado.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_sniim_hist_xlsx")
+                    png_sniim = generar_grafica_png_sniim(df_sn, ", ".join(prod_sel_sniim[:2]) or "SNIIM", unidad_sel_sniim)
+                    if png_sniim:
+                        st.download_button("🖼️ Descargar Gráfica por Central (PNG 300 DPI)", data=png_sniim, file_name="precio_por_central_sniim.png", mime="image/png", use_container_width=True, key="dl_sniim_exec_png")
 
                 with dl_c2:
                     st.markdown("**2. Pronóstico de precios futuros**")

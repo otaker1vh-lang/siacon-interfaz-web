@@ -1,6 +1,11 @@
 import io
 import numpy as np
 import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 
 COLUMNAS_BASE_SQL = [
     "volumenproduccion",
@@ -313,3 +318,144 @@ def calcular_ciclo_y_fenologia_municipal(df_av_calc: pd.DataFrame, col_anio: str
         })
 
     return pd.DataFrame(filas)
+
+def exportar_excel_ejecutivo(df_export: pd.DataFrame, titulo: str, nombre_hoja: str = "Reporte") -> bytes | None:
+    """Genera un archivo .xlsx nativo con formato ejecutivo institucional (sin alertas de HTML)."""
+    if df_export.empty:
+        return None
+    try:
+        buf = io.BytesIO()
+        with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+            df_export.to_excel(writer, index=False, sheet_name=nombre_hoja[:31], startrow=2)
+            ws = writer.sheets[nombre_hoja[:31]]
+
+            n_cols = len(df_export.columns)
+            n_rows = len(df_export)
+
+            # Título superior
+            ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n_cols)
+            cell_t = ws.cell(row=1, column=1, value=titulo)
+            cell_t.font = Font(name="Calibri", size=14, bold=True, color="FFFFFF")
+            cell_t.fill = PatternFill("solid", fgColor="691C32")
+            cell_t.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+            ws.row_dimensions[1].height = 28
+
+            # Encabezados de tabla (fila 3)
+            fill_hdr = PatternFill("solid", fgColor="1E293B")
+            font_hdr = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+            borde_fino = Border(
+                bottom=Side(style="thin", color="CBD5E1"),
+                top=Side(style="thin", color="CBD5E1"),
+            )
+            ws.row_dimensions[3].height = 22
+            for col_idx in range(1, n_cols + 1):
+                c = ws.cell(row=3, column=col_idx)
+                c.fill = fill_hdr
+                c.font = font_hdr
+                c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+            # Filas de datos y formatos condicionales
+            fill_alt = PatternFill("solid", fgColor="F8FAFC")
+            fill_crit = PatternFill("solid", fgColor="FEE2E2")
+            font_crit = Font(name="Calibri", size=10, bold=True, color="991B1B")
+            fill_warn = PatternFill("solid", fgColor="FEF3C7")
+            font_warn = Font(name="Calibri", size=10, bold=True, color="92400E")
+            fill_ok = PatternFill("solid", fgColor="DCFCE7")
+            font_ok = Font(name="Calibri", size=10, bold=True, color="166534")
+
+            for r_idx in range(4, 4 + n_rows):
+                for c_idx, col_name in enumerate(df_export.columns, start=1):
+                    cell = ws.cell(row=r_idx, column=c_idx)
+                    cell.border = borde_fino
+                    if r_idx % 2 == 1:
+                        cell.fill = fill_alt
+
+                    cn_low = str(col_name).lower()
+                    if "precio" in cn_low or "usd" in cn_low:
+                        cell.number_format = "$#,##0.00"
+                    elif "%" in cn_low or "var." in cn_low:
+                        if isinstance(cell.value, (int, float)):
+                            cell.value = cell.value / 100.0
+                        cell.number_format = "+0.0%;-0.0%;0.0%"
+                    elif any(k in cn_low for k in ("sembrada", "cosechada", "produccion", "producción", "ha", "ton")):
+                        cell.number_format = "#,##0.00"
+
+                    if cn_low == "nivel":
+                        v_str = str(cell.value).upper()
+                        if "CRÍTIC" in v_str:
+                            cell.fill, cell.font = fill_crit, font_crit
+                        elif "ALERTA" in v_str:
+                            cell.fill, cell.font = fill_warn, font_warn
+                        elif "ESTABLE" in v_str:
+                            cell.fill, cell.font = fill_ok, font_ok
+
+            # Autoajuste de columnas, autofiltro y panel inmovilizado
+            for c_idx, col_name in enumerate(df_export.columns, start=1):
+                max_len = max(
+                    len(str(col_name)),
+                    int(df_export[col_name].astype(str).str.len().quantile(0.95)) if n_rows > 0 else 10,
+                )
+                ws.column_dimensions[get_column_letter(c_idx)].width = min(max(max_len + 4, 12), 45)
+
+            ws.auto_filter.ref = f"A3:{get_column_letter(n_cols)}{3 + n_rows}"
+            ws.freeze_panes = "A4"
+
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
+def generar_grafica_png_sniim(df_sn: pd.DataFrame, producto_lbl: str, unidad_lbl: str, max_centrales: int = 5) -> bytes | None:
+    """Genera un PNG ejecutivo (300 DPI, fondo blanco) de precio por central con etiquetas en cambios."""
+    if df_sn.empty:
+        return None
+
+    df_p = df_sn.copy()
+    df_p["fecha"] = pd.to_datetime(df_p["fecha"])
+    top_cent = df_p["central_abasto"].value_counts().head(max_centrales).index.tolist()
+    df_p = df_p[df_p["central_abasto"].isin(top_cent)]
+
+    paleta = ["#691C32", "#9F7D38", "#1E7E4A", "#B91C1C", "#1D4ED8"]
+    fig, ax = plt.subplots(figsize=(14, 7.2), dpi=220)
+    fig.patch.set_facecolor("#FFFFFF")
+    ax.set_facecolor("#FFFFFF")
+
+    for idx, cent in enumerate(top_cent):
+        g = df_p[df_p["central_abasto"] == cent].groupby("fecha", as_index=False)["precio_promedio"].mean().sort_values("fecha")
+        if g.empty:
+            continue
+        color = paleta[idx % len(paleta)]
+        ax.plot(g["fecha"], g["precio_promedio"], marker="o", markersize=4.5, linewidth=2.0, color=color, label=cent)
+
+        # Anotar solo inicio, fin y puntos donde el precio cambia (>2%)
+        vals = g["precio_promedio"].values
+        fechas = g["fecha"].values
+        for i in range(len(vals)):
+            cambio = (i == 0) or (i == len(vals) - 1) or (abs(vals[i] - vals[i - 1]) / max(vals[i - 1], 1e-6) > 0.02)
+            if cambio:
+                ax.annotate(
+                    f"${vals[i]:,.2f}",
+                    (fechas[i], vals[i]),
+                    textcoords="offset points",
+                    xytext=(0, 7),
+                    ha="center",
+                    fontsize=8,
+                    fontweight="bold",
+                    color=color,
+                )
+
+    ax.set_title(f"Precio por central de abasto: {producto_lbl}", fontsize=16, fontweight="bold", color="#691C32", pad=22)
+    fig.suptitle(f"{unidad_lbl} · Top {len(top_cent)} centrales", y=0.925, fontsize=10, color="#475569")
+    ax.set_ylabel(f"Precio promedio ({unidad_lbl})", fontsize=10, color="#334155")
+    ax.set_xlabel("Fecha", fontsize=10, color="#334155")
+    ax.grid(True, linestyle="-", alpha=0.25, color="#CBD5E1")
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    plt.xticks(rotation=45, ha="right", fontsize=8, color="#475569")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2, frameon=False, fontsize=9)
+    plt.tight_layout()
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=220, bbox_inches="tight", facecolor="#FFFFFF")
+    plt.close(fig)
+    return buf.getvalue()

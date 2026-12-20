@@ -502,9 +502,13 @@ AVANCE_PARQUET_URL = os.getenv(
 )
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
-def cargar_avance_agricola() -> pd.DataFrame:
-    """Descarga el Parquet de Avance de Siembras y Cosechas (2018-2027) desde Supabase Storage."""
+@st.cache_resource(show_spinner=False)
+def obtener_ruta_avance_parquet() -> str | None:
+    """Descarga el Parquet a /tmp una sola vez por sesión del servidor para consultarlo con DuckDB."""
+    ruta_tmp = "/tmp/avance_agricola_mensual.parquet"
+    if os.path.exists(ruta_tmp) and os.path.getsize(ruta_tmp) > 0:
+        return ruta_tmp
+
     url = AVANCE_PARQUET_URL
     try:
         if "AVANCE_PARQUET_URL" in st.secrets:
@@ -512,30 +516,48 @@ def cargar_avance_agricola() -> pd.DataFrame:
     except Exception:
         pass
 
-    df_av = pd.DataFrame()
     if url:
         try:
             resp = requests.get(url, timeout=90)
             resp.raise_for_status()
-            df_av = pd.read_parquet(io.BytesIO(resp.content))
+            with open(ruta_tmp, "wb") as f:
+                f.write(resp.content)
+            return ruta_tmp
         except Exception:
             pass
 
-    if df_av.empty and os.path.exists("data/avance_agricola_mensual.parquet"):
-        df_av = pd.read_parquet("data/avance_agricola_mensual.parquet")
+    if os.path.exists("data/avance_agricola_mensual.parquet"):
+        return "data/avance_agricola_mensual.parquet"
+    return None
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def cargar_avance_agricola(cultivos: tuple[str, ...] = (), estado: str = "Todos") -> pd.DataFrame:
+    """Consulta filtrada con DuckDB directo sobre el Parquet (mínimo consumo de RAM)."""
+    ruta = obtener_ruta_avance_parquet()
+    if not ruta:
+        return pd.DataFrame()
+
+    con = duckdb.connect()
+    conds = []
+    params = []
+    if cultivos:
+        placeholders = ", ".join(["?"] * len(cultivos))
+        conds.append(f"cultivo IN ({placeholders})")
+        params.extend(cultivos)
+    if estado and estado != "Todos":
+        conds.append("estado = ?")
+        params.append(estado)
+
+    where_sql = f"WHERE {' AND '.join(conds)}" if conds else ""
+    df_av = con.execute(f"SELECT * FROM read_parquet('{ruta}') {where_sql}", params).df()
+    con.close()
 
     if not df_av.empty:
         if "anio_reporte" not in df_av.columns and "anio" in df_av.columns:
             df_av["anio_reporte"] = df_av["anio"]
         if "anio_agricola" not in df_av.columns:
             df_av["anio_agricola"] = df_av["anio_reporte"]
-
-        df_av["anio_reporte"] = pd.to_numeric(df_av["anio_reporte"], errors="coerce").astype("Int16")
-        df_av["anio_agricola"] = pd.to_numeric(df_av["anio_agricola"], errors="coerce").astype("Int16")
-        df_av["mes"] = pd.to_numeric(df_av["mes"], errors="coerce").astype("Int8")
-        for c in ["sembrada", "cosechada", "siniestrada", "produccion"]:
-            if c in df_av.columns:
-                df_av[c] = pd.to_numeric(df_av[c], errors="coerce").fillna(0.0)
     return df_av
 
 @st.cache_data(ttl=3600, show_spinner=False)
