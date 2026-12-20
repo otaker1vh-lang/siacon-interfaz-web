@@ -561,6 +561,19 @@ def cargar_avance_agricola(cultivos: tuple[str, ...] = (), estado: str = "Todos"
             df_av["anio_agricola"] = df_av["anio_reporte"]
     return df_av
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def cargar_catalogos_avance() -> dict:
+    ruta = obtener_ruta_avance_parquet()
+    if not ruta:
+        return {}
+    con = duckdb.connect()
+    cultivos = con.execute(f"SELECT DISTINCT cultivo FROM read_parquet('{ruta}') WHERE cultivo IS NOT NULL ORDER BY cultivo").df()["cultivo"].tolist()
+    estados = ["Todos"] + con.execute(f"SELECT DISTINCT estado FROM read_parquet('{ruta}') WHERE estado IS NOT NULL ORDER BY estado").df()["estado"].tolist()
+    ciclos = con.execute(f"SELECT DISTINCT ciclo FROM read_parquet('{ruta}') WHERE ciclo IS NOT NULL ORDER BY ciclo").df()["ciclo"].tolist()
+    modalidades = con.execute(f"SELECT DISTINCT modalidad FROM read_parquet('{ruta}') WHERE modalidad IS NOT NULL ORDER BY modalidad").df()["modalidad"].tolist()
+    con.close()
+    return {"cultivos": cultivos, "estados": estados, "ciclos": ciclos, "modalidades": modalidades}
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def cargar_resumen_ejecutivo_sniim(fuente: str) -> pd.DataFrame:
     """Trae los últimos 370 días de SNIIM (solo kg) para calcular el Monitor Nacional."""

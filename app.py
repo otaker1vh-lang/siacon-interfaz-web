@@ -38,6 +38,7 @@ from db import (
     cargar_avance_agricola,
     cargar_resumen_ejecutivo_sniim,
     cargar_riesgo_fitosanitario,
+    cargar_catalogos_avance,
 )
 
 # -----------------------------------------------------------------------------
@@ -450,15 +451,23 @@ def _filtrar_top_dim(df_in: pd.DataFrame, dim: str, top_n: int, metrica: str) ->
 # -----------------------------------------------------------------------------
 # NAVEGACIÓN PRINCIPAL POR PESTAÑAS
 # -----------------------------------------------------------------------------
-tab_siacon, tab_avance, tab_sniim, tab_balanza, tab_fito = st.tabs([
-    "🌱 SIACON: Cierre y Mapas",
-    "🌾 Avance Siembras y Cosechas",
-    "💲 Precios SNIIM",
-    "🌎 Balanza Comercial",
-    "🐛 Monitor Fitosanitario",
-])
+modulo_activo = st.radio(
+    "Navegación",
+    [
+        "🌱 SIACON: Cierre y Mapas",
+        "🌾 Avance Siembras y Cosechas",
+        "💲 Precios SNIIM",
+        "🌎 Balanza Comercial",
+        "🐛 Monitor Fitosanitario",
+    ],
+    horizontal=True,
+    label_visibility="collapsed",
+    key="nav_principal",
+)
 
-with tab_siacon:
+pmr_siacon_referencia = st.session_state.get("pmr_siacon_referencia")
+
+if modulo_activo == "🌱 SIACON: Cierre y Mapas":
     # -----------------------------------------------------------------------------
     # 3. SECCIÓN 1: PARÁMETROS
     # -----------------------------------------------------------------------------
@@ -613,6 +622,7 @@ with tab_siacon:
                         "pmr_kg": float(df_ult_ref["Precio medio rural"].iloc[0]) / 1000.0,
                         "cultivos": cultivos_seleccionados,
                     }
+                    st.session_state["pmr_siacon_referencia"] = pmr_siacon_referencia
 
                 # -----------------------------------------------------------------
                 # EVOLUCIÓN TEMPORAL CON DESGLOSE SANKEY
@@ -1639,7 +1649,7 @@ with tab_siacon:
             else:
                 st.info(texto_respuesta)
 
-with tab_avance:
+elif modulo_activo == "🌾 Avance Siembras y Cosechas":
     # =============================================================================
     # 8. SECCIÓN 5: AVANCE DE SIEMBRAS Y COSECHAS MENSUALES (2018 - 2027)
     # =============================================================================
@@ -1649,9 +1659,8 @@ with tab_avance:
         unsafe_allow_html=True,
     )
 
-    df_avance_raw = cargar_avance_agricola()
-
-    if df_avance_raw.empty:
+    cats_av = cargar_catalogos_avance()
+    if not cats_av:
         st.info("ℹ️ Sube `avance_agricola_mensual.parquet` al bucket `agro-datos` en Supabase Storage para activar este módulo.")
     else:
         MESES_AV = {
@@ -1667,32 +1676,25 @@ with tab_avance:
 
         av_f1, av_f2, av_f3, av_f4, av_f5, av_f6 = st.columns([1.2, 1.0, 1.0, 0.9, 0.9, 1.1])
         with av_f1:
-            cults_av = sorted(df_avance_raw["cultivo"].dropna().astype(str).unique().tolist())
+            cults_av = cats_av["cultivos"]
             def_cult_av = ["Maíz grano"] if "Maíz grano" in cults_av else cults_av[:1]
             av_cult_sel = st.multiselect("🌾 Cultivo(s)", cults_av, default=def_cult_av, key="av_cult")
         with av_f2:
-            ests_av = ["Todos"] + sorted(df_avance_raw["estado"].dropna().astype(str).unique().tolist())
-            av_est_sel = st.selectbox("📍 Estado", ests_av, key="av_est")
+            av_est_sel = st.selectbox("📍 Estado", cats_av["estados"], key="av_est")
+
+        df_av_f = cargar_avance_agricola(tuple(av_cult_sel), av_est_sel)
+
         with av_f3:
-            df_mun_opts = df_avance_raw if av_est_sel == "Todos" else df_avance_raw[df_avance_raw["estado"] == av_est_sel]
-            muns_av = sorted(df_mun_opts["municipio"].dropna().astype(str).unique().tolist())
+            muns_av = sorted(df_av_f["municipio"].dropna().astype(str).unique().tolist()) if not df_av_f.empty else []
             av_mun_sel = st.multiselect("🏘️ Municipio(s)", muns_av, default=[], placeholder="Todos...", key="av_mun")
         with av_f4:
-            ciclos_av = sorted(df_avance_raw["ciclo"].dropna().astype(str).unique().tolist())
-            av_ciclo_sel = st.multiselect("🌤️ Ciclo", ciclos_av, default=[], key="av_ciclo")
+            av_ciclo_sel = st.multiselect("🌤️ Ciclo", cats_av["ciclos"], default=[], key="av_ciclo")
         with av_f5:
-            mods_av = sorted(df_avance_raw["modalidad"].dropna().astype(str).unique().tolist())
-            av_mod_sel = st.multiselect("💧 Modalidad", mods_av, default=[], key="av_mod")
+            av_mod_sel = st.multiselect("💧 Modalidad", cats_av["modalidades"], default=[], key="av_mod")
         with av_f6:
             av_metrica_lbl = st.selectbox("📊 Variable", list(METRICAS_AV_MAP.keys()), key="av_metrica")
 
         col_acum, col_real, unidad_av = METRICAS_AV_MAP[av_metrica_lbl]
-
-        df_av_f = df_avance_raw.copy()
-        if av_cult_sel:
-            df_av_f = df_av_f[df_av_f["cultivo"].isin(av_cult_sel)]
-        if av_est_sel != "Todos":
-            df_av_f = df_av_f[df_av_f["estado"] == av_est_sel]
         if av_mun_sel:
             df_av_f = df_av_f[df_av_f["municipio"].isin(av_mun_sel)]
         if av_ciclo_sel:
@@ -1774,7 +1776,7 @@ with tab_avance:
                     .head(top_n_mun_feno)
                 )
                 df_siem_mes["etiqueta"] = df_siem_mes["municipio"].astype(str) + " (" + df_siem_mes["estado"].astype(str).str[:4] + ".)"
-    
+
                 g_m1, g_m2 = st.columns(2)
                 with g_m1:
                     st.markdown(f"#### 🚜 Municipios que siembran en {ETIQUETAS_18_MESES.get(mes_feno_sel)} ({anio_feno_sel})")
@@ -1791,7 +1793,7 @@ with tab_avance:
                             yaxis=dict(autorange="reversed"), margin=dict(l=10, r=30, t=20, b=20), height=420,
                         )
                         st.plotly_chart(fig_hm, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mun_siembra_mes")
-    
+
                 # 2. Comparativa en porcentaje: % Siembra vs % Producción por mes
                 with g_m2:
                     st.markdown(f"#### ⚖️ Distribución % Mensual: Siembra vs. Producción ({anio_feno_sel})")
@@ -1806,7 +1808,7 @@ with tab_avance:
                     df_pct_sp["pct_siembra"] = (df_pct_sp["sembrada_mes_real"] / tot_s * 100.0) if tot_s > 0 else 0.0
                     df_pct_sp["pct_produccion"] = (df_pct_sp["produccion_mes_real"] / tot_p * 100.0) if tot_p > 0 else 0.0
                     df_pct_sp["mes_lbl"] = df_pct_sp["mes_idx_agricola"].map(ETIQUETAS_18_MESES)
-    
+
                     fig_sp = go.Figure()
                     fig_sp.add_trace(go.Bar(x=df_pct_sp["mes_lbl"], y=df_pct_sp["pct_siembra"], name="% Siembra mensual", marker_color="#4CAF50"))
                     fig_sp.add_trace(go.Scatter(x=df_pct_sp["mes_lbl"], y=df_pct_sp["pct_produccion"], name="% Producción mensual", mode="lines+markers", line=dict(color="#F97316", width=3)))
@@ -1816,7 +1818,7 @@ with tab_avance:
                         legend=dict(orientation="h", y=1.08), margin=dict(l=10, r=10, t=25, b=20), height=420,
                     )
                     st.plotly_chart(fig_sp, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_pct_siembra_prod")
-    
+
                 # 3. Diagrama de Gantt Fenológico Interactivo (derivado de datos reales)
                 st.markdown(f"#### 🗓️ Diagrama de Gantt Fenológico por Municipio ({anio_feno_sel} — sin datos inventados)")
                 df_ciclo = calcular_ciclo_y_fenologia_municipal(df_feno_anio, col_anio=col_anio_av)
@@ -1825,15 +1827,15 @@ with tab_avance:
                 else:
                     df_ciclo_top = df_ciclo.sort_values("sembrada_max", ascending=False).head(top_n_mun_feno).copy()
                     df_ciclo_top["etiqueta"] = df_ciclo_top["municipio"].astype(str) + " (" + df_ciclo_top["estado"].astype(str).str[:4] + ".)"
-    
+
                     fig_gantt = go.Figure()
                     leyenda_usada = set()
-    
+
                     for _, r in df_ciclo_top.iterrows():
                         mun_lbl = r["etiqueta"]
                         s1, s2 = r["ini_siembra"], r["fin_siembra"]
                         c1, c2 = r["ini_cosecha"], r["fin_cosecha"]
-    
+
                         segmentos = []
                         if pd.notna(s1) and pd.notna(s2):
                             segmentos.append(("Siembra / Emergencia", s1, max(s2, s1) + 0.8))
@@ -1843,7 +1845,7 @@ with tab_avance:
                             segmentos.append(("Floración / Llenado", mid, c1))
                         if pd.notna(c1) and pd.notna(c2):
                             segmentos.append(("Cosecha Activa", c1, max(c2, c1) + 0.8))
-    
+
                         for etapa_nom, ini_x, fin_x in segmentos:
                             if fin_x <= ini_x:
                                 continue
@@ -1862,7 +1864,7 @@ with tab_avance:
                                     hovertemplate=f"<b>{mun_lbl}</b><br>{etapa_nom}<br>Ciclo est.: {r['duracion_ciclo_meses']} meses<br>Etapa actual: {r['etapa_actual']}<extra></extra>",
                                 )
                             )
-    
+
                     fig_gantt.update_layout(
                         template="plotly_dark", barmode="overlay",
                         plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
@@ -1879,7 +1881,7 @@ with tab_avance:
                         height=max(380, len(df_ciclo_top) * 34),
                     )
                     st.plotly_chart(fig_gantt, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_gantt_feno")
-    
+
                     st.dataframe(
                         df_ciclo_top[[
                             "estado", "municipio", "cultivo", "etapa_actual", "duracion_ciclo_meses",
@@ -2155,7 +2157,7 @@ with tab_avance:
                     if xlsx_av:
                         st.download_button("⬇️ Descargar Avance Agrícola (Excel Ejecutivo)", data=xlsx_av, file_name="avance_siembras_cosechas.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, key="dl_avance_xlsx")
 
-with tab_sniim:
+elif modulo_activo == "💲 Precios SNIIM":
     # =============================================================================
     # 6. SECCIÓN 3: PRECIOS SNIIM (CONSULTA BAJO DEMANDA + CONTROL DE UNIDAD + HOLT)
     # =============================================================================
@@ -2894,7 +2896,7 @@ with tab_sniim:
                     else:
                         st.info("Selecciona al menos una fecha en la pestaña Multi-Fecha.")
 
-with tab_balanza:
+elif modulo_activo == "🌎 Balanza Comercial":
     # =============================================================================
     # 7. SECCIÓN 4: BALANZA COMERCIAL AGROALIMENTARIA (DATAMÉXICO / PARQUET)
     # =============================================================================
@@ -3601,7 +3603,7 @@ with tab_balanza:
                             key="dl_bal_xlsx",
                         )
 
-with tab_fito:
+elif modulo_activo == "🐛 Monitor Fitosanitario":
     # =============================================================================
     # 9. SECCIÓN 6: MONITOR FITOSANITARIO MUNICIPAL (GDD + FENOLOGÍA + CLIMA)
     # =============================================================================
