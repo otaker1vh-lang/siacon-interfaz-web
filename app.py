@@ -4622,7 +4622,12 @@ elif modulo_activo == "🚨 Centro de Alertas":
             st.markdown("### Distribución territorial de alertas")
             st.caption("El mapa contabiliza señales generadas por el motor. No representa probabilidad de daño ni superficie afectada.")
             def _alerta_norm_geo(valor):
-                n = normalizar_texto(valor)
+                # Normalización local: no depende de helpers externos no importados.
+                if valor is None or pd.isna(valor):
+                    return ""
+                n = unicodedata.normalize("NFKD", str(valor).strip().casefold())
+                n = "".join(c for c in n if unicodedata.category(c) != "Mn")
+                n = " ".join("".join(c if c.isalnum() or c.isspace() else " " for c in n).split())
                 equivalencias = {
                     "veracruz de ignacio de la llave": "veracruz",
                     "coahuila de zaragoza": "coahuila",
