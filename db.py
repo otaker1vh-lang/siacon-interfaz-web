@@ -558,11 +558,7 @@ def cargar_avance_agricola(cultivos: tuple[str, ...] = (), estado: str = "Todos"
         if "anio_reporte" not in df_av.columns and "anio" in df_av.columns:
             df_av["anio_reporte"] = df_av["anio"]
         if "anio_agricola" not in df_av.columns:
-            # Año agrícola Oct-Sep: octubre-diciembre se asignan al año siguiente.
-            # Evita separar el ciclo agrícola al cruzar de diciembre a enero.
-            _mes_av = pd.to_numeric(df_av.get("mes"), errors="coerce")
-            _anio_av = pd.to_numeric(df_av["anio_reporte"], errors="coerce")
-            df_av["anio_agricola"] = np.where(_mes_av.ge(10), _anio_av + 1, _anio_av)
+            df_av["anio_agricola"] = df_av["anio_reporte"]
     return df_av
 
 @st.cache_data(ttl=86400, show_spinner=False)

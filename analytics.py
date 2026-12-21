@@ -202,25 +202,15 @@ def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
         if "anio" not in df_out.columns:
             raise KeyError("Se requiere anio_reporte o anio en el avance agrícola")
         df_out["anio_reporte"] = df_out["anio"]
-    # El año agrícola inicia en octubre: Oct-Dic pertenecen al año agrícola
-    # siguiente (p. ej. octubre de 2025 = año agrícola 2026). No usar
-    # anio_reporte directamente como año agrícola, porque rompe la serie
-    # Oct-Dic / Ene-Sep en dos grupos y deja sin incrementos a municipios.
+    if "anio_agricola" not in df_out.columns:
+        df_out["anio_agricola"] = df_out["anio_reporte"]
     requeridas = ["mes", "cultivo", "ciclo", "modalidad", "estado", "municipio"]
     faltantes = [c for c in requeridas if c not in df_out.columns]
     if faltantes:
         raise KeyError(f"Faltan columnas para calcular avance mensual: {faltantes}")
 
-    for c in ("anio_reporte", "mes"):
+    for c in ("anio_reporte", "anio_agricola", "mes"):
         df_out[c] = pd.to_numeric(df_out[c], errors="coerce")
-    # Si la fuente no incluye anio_agricola, derivarlo de la fecha de reporte.
-    # Si ya existe, respetar el dato oficial de la fuente.
-    if "anio_agricola" not in df_out.columns:
-        df_out["anio_agricola"] = np.where(
-            df_out["mes"].ge(10), df_out["anio_reporte"] + 1, df_out["anio_reporte"]
-        )
-    else:
-        df_out["anio_agricola"] = pd.to_numeric(df_out["anio_agricola"], errors="coerce")
     valido = df_out["anio_reporte"].notna() & df_out["anio_agricola"].notna() & df_out["mes"].between(1, 12)
     df_out = df_out.loc[valido].copy()
     if df_out.empty:

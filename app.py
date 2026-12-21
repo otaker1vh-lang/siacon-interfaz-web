@@ -1838,34 +1838,93 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                 df_feno_anio = df_av_calc[df_av_calc[col_anio_av] == anio_feno_sel].copy()
                 col_sembrada_feno = "sembrada_mes_real_agricola" if es_agricola else "sembrada_mes_real_calendario"
 
-                # 1. Gráfica horizontal: Municipios que siembran en el mes específico
-                df_siem_mes = (
-                    df_feno_anio[(df_feno_anio[col_mes_feno] == mes_feno_sel) & (df_feno_anio[col_sembrada_feno] > 0)]
-                    .groupby(["estado", "municipio"], observed=True, as_index=False)[col_sembrada_feno]
-                    .sum()
-                    .sort_values(col_sembrada_feno, ascending=False)
-                    .head(top_n_mun_feno)
-                    .rename(columns={col_sembrada_feno: "sembrada_mes_real"})
-                ) if mes_feno_sel is not None else pd.DataFrame(columns=["estado", "municipio", "sembrada_mes_real"])
+                # Separar registros oficiales, incrementos mensuales calculables y revisiones.
+                # Un acumulado positivo no demuestra que toda esa superficie se haya sembrado
+                # en el mes; por ello sólo se usa como alternativa claramente identificada.
+                if mes_feno_sel is not None:
+                    df_mes_sel = df_feno_anio[df_feno_anio[col_mes_feno] == mes_feno_sel].copy()
+                else:
+                    df_mes_sel = df_feno_anio.iloc[0:0].copy()
+
+                delta_mes_num = pd.to_numeric(df_mes_sel[col_sembrada_feno], errors="coerce") if not df_mes_sel.empty else pd.Series(dtype="float64")
+                hay_delta_calculable = bool(delta_mes_num.notna().any())
+                df_siem_mes = pd.DataFrame(columns=["estado", "municipio", "sembrada_mes_real"])
+                if not df_mes_sel.empty:
+                    df_siem_mes = (
+                        df_mes_sel[pd.to_numeric(df_mes_sel[col_sembrada_feno], errors="coerce") > 0]
+                        .groupby(["estado", "municipio"], observed=True, as_index=False)[col_sembrada_feno]
+                        .sum(min_count=1)
+                        .sort_values(col_sembrada_feno, ascending=False)
+                        .head(top_n_mun_feno)
+                        .rename(columns={col_sembrada_feno: "sembrada_mes_real"})
+                    )
                 df_siem_mes["etiqueta"] = df_siem_mes["municipio"].astype(str) + " (" + df_siem_mes["estado"].astype(str).str[:4] + ".)"
+
+                # Superficie acumulada oficial para los casos en que no existe delta mensual
+                # calculable (primer reporte, hueco temporal o revisión del acumulado).
+                df_siem_acum = pd.DataFrame(columns=["estado", "municipio", "sembrada_acumulada"])
+                if not df_mes_sel.empty and "sembrada" in df_mes_sel.columns:
+                    df_siem_acum = (
+                        df_mes_sel[pd.to_numeric(df_mes_sel["sembrada"], errors="coerce") > 0]
+                        .groupby(["estado", "municipio"], observed=True, as_index=False)["sembrada"]
+                        .sum(min_count=1)
+                        .sort_values("sembrada", ascending=False)
+                        .head(top_n_mun_feno)
+                        .rename(columns={"sembrada": "sembrada_acumulada"})
+                    )
+                    df_siem_acum["etiqueta"] = df_siem_acum["municipio"].astype(str) + " (" + df_siem_acum["estado"].astype(str).str[:4] + ".)"
 
                 g_m1, g_m2 = st.columns(2)
                 with g_m1:
                     etiqueta_mes_seleccionado = (ETIQUETAS_18_MESES.get(mes_feno_sel) if es_agricola else MESES_AV.get(mes_feno_sel)) if mes_feno_sel is not None else "el periodo seleccionado"
-                    st.markdown(f"#### 🚜 Municipios que siembran en {etiqueta_mes_seleccionado} ({anio_feno_sel})")
-                    if df_siem_mes.empty:
-                        st.info("Sin siembras registradas en este mes específico.")
-                    else:
+                    st.markdown(f"#### 🚜 Municipios con siembra en {etiqueta_mes_seleccionado} ({anio_feno_sel})")
+                    if not df_siem_mes.empty:
                         fig_hm = px.bar(
                             df_siem_mes, x="sembrada_mes_real", y="etiqueta", color="estado",
                             orientation="h", text_auto=",.0f",
-                            labels={"sembrada_mes_real": "Superficie sembrada en el mes (ha)", "etiqueta": "Municipio"},
+                            labels={"sembrada_mes_real": "Incremento de superficie del mes (ha)", "etiqueta": "Municipio"},
                         )
                         fig_hm.update_layout(
                             template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
                             yaxis=dict(autorange="reversed"), margin=dict(l=10, r=30, t=20, b=20), height=420,
                         )
                         st.plotly_chart(fig_hm, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mun_siembra_mes")
+                        n_mun_con_delta = int(df_mes_sel.loc[pd.to_numeric(df_mes_sel[col_sembrada_feno], errors="coerce") > 0, "municipio"].nunique())
+                        n_mun_con_registro = int(df_mes_sel["municipio"].nunique())
+                        if n_mun_con_delta < n_mun_con_registro:
+                            st.caption(f"Incremento mensual calculable para {n_mun_con_delta:,} de {n_mun_con_registro:,} municipios con registro en el periodo.")
+                    elif not df_mes_sel.empty and hay_delta_calculable:
+                        st.info("Hay registros y el incremento mensual sí pudo calcularse, pero ninguno de los municipios presenta un incremento positivo en este periodo. La superficie acumulada oficial puede consultarse como referencia, sin interpretarla como siembra del mes.")
+                    elif not df_mes_sel.empty and not df_siem_acum.empty:
+                        st.info("Hay registros oficiales de superficie sembrada, pero el incremento mensual no es calculable para este periodo (por ejemplo, primer reporte o falta de continuidad). Se muestra la superficie acumulada oficial como referencia; no debe interpretarse como siembra realizada exclusivamente en este mes.")
+                        fig_ac = px.bar(
+                            df_siem_acum, x="sembrada_acumulada", y="etiqueta", color="estado",
+                            orientation="h", text_auto=",.0f",
+                            labels={"sembrada_acumulada": "Superficie sembrada acumulada oficial (ha)", "etiqueta": "Municipio"},
+                        )
+                        fig_ac.update_layout(
+                            template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                            yaxis=dict(autorange="reversed"), margin=dict(l=10, r=30, t=20, b=20), height=420,
+                        )
+                        st.plotly_chart(fig_ac, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mun_siembra_acumulada_mes")
+                    elif not df_mes_sel.empty:
+                        st.warning("Existen registros para este mes, pero no hay superficie acumulada positiva ni incremento mensual positivo que pueda mostrarse.")
+                    else:
+                        st.info("No hay registros para este mes y año con los filtros seleccionados.")
+
+                    # Permite consultar el dato acumulado oficial incluso cuando sí hay deltas.
+                    if not df_siem_acum.empty and (not df_siem_mes.empty or (not df_mes_sel.empty and hay_delta_calculable)):
+                        with st.expander("Consultar también la superficie acumulada oficial (no equivale a la siembra del mes)"):
+                            fig_ac = px.bar(
+                                df_siem_acum, x="sembrada_acumulada", y="etiqueta", color="estado",
+                                orientation="h", text_auto=",.0f",
+                                labels={"sembrada_acumulada": "Superficie sembrada acumulada oficial (ha)", "etiqueta": "Municipio"},
+                            )
+                            fig_ac.update_layout(
+                                template="plotly_dark", plot_bgcolor="#0b1325", paper_bgcolor="#0b1325",
+                                yaxis=dict(autorange="reversed"), margin=dict(l=10, r=30, t=20, b=20), height=420,
+                            )
+                            st.plotly_chart(fig_ac, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mun_siembra_acumulada_expander")
 
                 # 2. Comparativa en porcentaje: % Siembra vs % Producción por mes
                 with g_m2:
