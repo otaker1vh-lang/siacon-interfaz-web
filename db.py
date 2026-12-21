@@ -6,6 +6,82 @@ import os
 import requests
 import numpy as np
 import duckdb
+import tempfile
+import logging
+import time
+from pathlib import Path
+
+
+_LOG = logging.getLogger("siacon.data")
+
+
+def _ruta_local(nombre: str) -> str | None:
+    """Resuelve un archivo local desde el directorio del proyecto o el cwd."""
+    candidatos = [Path(__file__).resolve().parent / nombre, Path.cwd() / nombre]
+    for ruta in candidatos:
+        if ruta.is_file():
+            return str(ruta)
+    return None
+
+
+def _url_configurada(nombre: str, valor_entorno: str) -> str:
+    """Prioriza secrets de Streamlit, luego variable de entorno y valor por defecto."""
+    try:
+        valor = st.secrets.get(nombre, None)
+        if valor:
+            return str(valor).strip()
+    except Exception:
+        pass
+    return str(os.getenv(nombre, valor_entorno) or "").strip()
+
+
+def _leer_csv_local(nombre: str, **kwargs) -> pd.DataFrame:
+    """Lee un CSV local resolviendo la ruta respecto al proyecto o cwd."""
+    ruta = _ruta_local(nombre)
+    if not ruta:
+        raise FileNotFoundError(f"No se localizó el archivo requerido: {nombre}")
+    return pd.read_csv(ruta, **kwargs)
+
+
+def _leer_parquet_local(ruta: str, fuente: str) -> pd.DataFrame:
+    """Lee un Parquet local y reporta explícitamente si el archivo está dañado."""
+    try:
+        return pd.read_parquet(ruta)
+    except Exception as exc:
+        mensaje = f"No fue posible leer el respaldo local de {fuente} ({ruta}): {type(exc).__name__}: {exc}"
+        st.error(mensaje)
+        _LOG.exception(mensaje)
+        return pd.DataFrame()
+
+
+def _leer_parquet_remoto(url: str, timeout: int = 60) -> pd.DataFrame:
+    """Descarga y valida un Parquet remoto; propaga errores para permitir fallback explícito."""
+    if not url:
+        raise ValueError("No se configuró una URL para la fuente Parquet.")
+    resp = requests.get(url, timeout=(10, timeout))
+    resp.raise_for_status()
+    if not resp.content:
+        raise ValueError("La fuente remota devolvió un archivo vacío.")
+    return pd.read_parquet(io.BytesIO(resp.content))
+
+
+def _avisar_fallback(fuente: str, error: Exception, ruta_local: str | None = None) -> None:
+    detalle = f"{fuente}: no fue posible obtener la fuente remota ({type(error).__name__}: {error})."
+    if ruta_local:
+        st.warning(f"{detalle} Se utilizará la copia local: {ruta_local}")
+    else:
+        st.warning(f"{detalle} No hay una copia local disponible; el módulo mostrará datos no disponibles.")
+    _LOG.warning(detalle, exc_info=True)
+
+
+def _validar_parquet_duckdb(ruta: str) -> None:
+    """Comprueba que DuckDB pueda abrir el Parquet, incluso si contiene cero filas."""
+    ruta_sql = str(ruta).replace("'", "''")
+    con = duckdb.connect()
+    try:
+        con.execute(f"DESCRIBE SELECT * FROM read_parquet('{ruta_sql}')")
+    finally:
+        con.close()
 
 def get_connection():
     return st.connection("supabase", type="sql", ttl=3600)
@@ -58,9 +134,14 @@ def cargar_mapas_geojson():
         return geojson_data
 
     try:
-        with open("geo_estados.json", "r", encoding="utf-8") as f:
+        ruta_estados = _ruta_local("geo_estados.json")
+        ruta_municipios = _ruta_local("geo_municipios.json")
+        if not ruta_estados or not ruta_municipios:
+            faltantes = [n for n, r in (("geo_estados.json", ruta_estados), ("geo_municipios.json", ruta_municipios)) if not r]
+            raise FileNotFoundError("No se localizaron los archivos geográficos: " + ", ".join(faltantes))
+        with open(ruta_estados, "r", encoding="utf-8") as f:
             geo_estados = procesar_geojson(json.load(f))
-        with open("geo_municipios.json", "r", encoding="utf-8") as f:
+        with open(ruta_municipios, "r", encoding="utf-8") as f:
             geo_municipios = procesar_geojson(json.load(f))
         return geo_estados, geo_municipios
     except Exception as e:
@@ -262,7 +343,7 @@ def cargar_metadata_sniim():
         pass
 
     try:
-        df_local = pd.read_csv("sniim_estandarizado.csv", usecols=["fecha", "producto", "entidad"])
+        df_local = _leer_csv_local("sniim_estandarizado.csv", usecols=["fecha", "producto", "entidad"])
         df_local["fecha"] = pd.to_datetime(df_local["fecha"], errors="coerce")
         df_local = df_local.dropna(subset=["fecha"])
         if not df_local.empty:
@@ -302,7 +383,7 @@ def cargar_unidades_sniim(productos: tuple[str, ...], entidad: str, fuente: str)
         except Exception:
             return []
     else:
-        df_local = pd.read_csv("sniim_estandarizado.csv", usecols=["producto", "entidad", "unidad"])
+        df_local = _leer_csv_local("sniim_estandarizado.csv", usecols=["producto", "entidad", "unidad"])
         df_local = df_local[df_local["producto"].isin(productos)]
         if entidad != "Todas":
             df_local = df_local[df_local["entidad"] == entidad]
@@ -341,7 +422,7 @@ def consultar_sniim_filtrado(
         q += " ORDER BY fecha"
         df_s = conn.query(q, params=params)
     else:
-        df_s = pd.read_csv("sniim_estandarizado.csv")
+        df_s = _leer_csv_local("sniim_estandarizado.csv")
         df_s = df_s[df_s["producto"].isin(productos)]
         if entidad != "Todas":
             df_s = df_s[df_s["entidad"] == entidad]
@@ -436,26 +517,24 @@ def _enriquecer_columnas_balanza(df_in: pd.DataFrame) -> pd.DataFrame:
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def cargar_balanza_agro() -> pd.DataFrame:
-    """Descarga el archivo Parquet anual desde Supabase Storage (o local) y lo carga en memoria."""
-    url = BALANZA_PARQUET_URL
+    """Carga balanza anual desde Storage o respaldo local, diferenciando fallas de fuente."""
+    url = _url_configurada("BALANZA_PARQUET_URL", BALANZA_PARQUET_URL)
     try:
-        if "BALANZA_PARQUET_URL" in st.secrets:
-            url = st.secrets["BALANZA_PARQUET_URL"]
-    except Exception:
-        pass
-
-    df_b = pd.DataFrame()
-    if url and "TU-PROYECTO" not in url:
-        try:
-            resp = requests.get(url, timeout=60)
-            resp.raise_for_status()
-            df_b = pd.read_parquet(io.BytesIO(resp.content))
-        except Exception:
-            pass
-
-    if df_b.empty and os.path.exists("data/comercio_agro_balanza.parquet"):
-        df_b = pd.read_parquet("data/comercio_agro_balanza.parquet")
-
+        df_b = _leer_parquet_remoto(url, timeout=60) if url and "TU-PROYECTO" not in url else None
+    except Exception as exc:
+        ruta_local = _ruta_local("data/comercio_agro_balanza.parquet")
+        if ruta_local:
+            _avisar_fallback("Balanza comercial anual", exc, ruta_local)
+            df_b = _leer_parquet_local(ruta_local, "la balanza comercial anual")
+        else:
+            _avisar_fallback("Balanza comercial anual", exc)
+            return pd.DataFrame()
+    if df_b is None:
+        ruta_local = _ruta_local("data/comercio_agro_balanza.parquet")
+        if not ruta_local:
+            st.warning("Balanza comercial anual: URL sin configurar y sin archivo local disponible.")
+            return pd.DataFrame()
+        df_b = _leer_parquet_local(ruta_local, "la balanza comercial anual")
     return _enriquecer_columnas_balanza(df_b)
 
 
@@ -467,84 +546,125 @@ BALANZA_MENSUAL_PARQUET_URL = os.getenv(
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def cargar_balanza_mensual() -> pd.DataFrame:
-    """Descarga el archivo Parquet mensual desde Supabase Storage (o local)."""
-    url = BALANZA_MENSUAL_PARQUET_URL
+    """Carga balanza mensual desde Storage o respaldo local, diferenciando fallas de fuente."""
+    url = _url_configurada("BALANZA_MENSUAL_PARQUET_URL", BALANZA_MENSUAL_PARQUET_URL)
     try:
-        if "BALANZA_MENSUAL_PARQUET_URL" in st.secrets:
-            url = st.secrets["BALANZA_MENSUAL_PARQUET_URL"]
-    except Exception:
-        pass
-
-    df_m = pd.DataFrame()
-    if url:
-        try:
-            resp = requests.get(url, timeout=60)
-            resp.raise_for_status()
-            df_m = pd.read_parquet(io.BytesIO(resp.content))
-        except Exception:
-            pass
-
-    if df_m.empty and os.path.exists("data/comercio_agro_mensual.parquet"):
-        df_m = pd.read_parquet("data/comercio_agro_mensual.parquet")
-
+        df_m = _leer_parquet_remoto(url, timeout=60)
+    except Exception as exc:
+        ruta_local = _ruta_local("data/comercio_agro_mensual.parquet")
+        if ruta_local:
+            _avisar_fallback("Balanza comercial mensual", exc, ruta_local)
+            df_m = _leer_parquet_local(ruta_local, "la balanza comercial mensual")
+        else:
+            _avisar_fallback("Balanza comercial mensual", exc)
+            return pd.DataFrame()
     return _enriquecer_columnas_balanza(df_m)
+
 
 AVANCE_PARQUET_URL = os.getenv(
     "AVANCE_PARQUET_URL",
     "https://nnvbgnshoogwljnedlch.supabase.co/storage/v1/object/public/agro-datos/avance_agricola_mensual.parquet",
 )
+AVANCE_PARQUET_CACHE_PATH = os.getenv("AVANCE_PARQUET_CACHE_PATH", "/tmp/avance_agricola_mensual.parquet")
 
 
-@st.cache_resource(show_spinner=False)
+@st.cache_data(ttl=21600, show_spinner=False)
 def obtener_ruta_avance_parquet() -> str | None:
-    """Descarga el Parquet a /tmp una sola vez por sesión del servidor para consultarlo con DuckDB."""
-    ruta_tmp = "/tmp/avance_agricola_mensual.parquet"
-    if os.path.exists(ruta_tmp) and os.path.getsize(ruta_tmp) > 0:
-        return ruta_tmp
+    """Obtiene una copia válida del Parquet de avance; actualiza /tmp de forma atómica.
 
-    url = AVANCE_PARQUET_URL
-    try:
-        if "AVANCE_PARQUET_URL" in st.secrets:
-            url = st.secrets["AVANCE_PARQUET_URL"]
-    except Exception:
-        pass
+    La copia temporal se considera fresca durante seis horas. Si falla la descarga,
+    se conserva una copia anterior válida antes de recurrir al archivo del proyecto.
+    """
+    ruta_tmp = AVANCE_PARQUET_CACHE_PATH
+    url = _url_configurada("AVANCE_PARQUET_URL", AVANCE_PARQUET_URL)
 
+    # Reutilizar temporal reciente solo si DuckDB confirma que sigue siendo legible.
+    if os.path.isfile(ruta_tmp) and os.path.getsize(ruta_tmp) > 0:
+        edad = max(0.0, time.time() - os.path.getmtime(ruta_tmp))
+        if edad < 21600:
+            try:
+                _validar_parquet_duckdb(ruta_tmp)
+                return ruta_tmp
+            except Exception as exc:
+                _LOG.warning("La copia temporal de avance está dañada; se intentará actualizar: %s", exc)
+
+    error_remoto = None
     if url:
+        tmp_descarga = None
         try:
-            resp = requests.get(url, timeout=90)
+            resp = requests.get(url, timeout=(10, 90))
             resp.raise_for_status()
-            with open(ruta_tmp, "wb") as f:
-                f.write(resp.content)
+            if not resp.content:
+                raise ValueError("La fuente remota devolvió un archivo vacío.")
+            Path(ruta_tmp).parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_descarga = tempfile.mkstemp(prefix="avance_agricola_", suffix=".parquet", dir=str(Path(ruta_tmp).parent))
+            with os.fdopen(fd, "wb") as archivo:
+                archivo.write(resp.content)
+                archivo.flush()
+                os.fsync(archivo.fileno())
+            _validar_parquet_duckdb(tmp_descarga)
+            os.replace(tmp_descarga, ruta_tmp)
+            return ruta_tmp
+        except Exception as exc:
+            error_remoto = exc
+            if tmp_descarga and os.path.exists(tmp_descarga):
+                try:
+                    os.remove(tmp_descarga)
+                except OSError:
+                    pass
+
+    # Una copia temporal antigua pero válida es preferible a dejar el módulo sin datos.
+    if os.path.isfile(ruta_tmp) and os.path.getsize(ruta_tmp) > 0:
+        try:
+            _validar_parquet_duckdb(ruta_tmp)
+            if error_remoto:
+                _avisar_fallback("Avance agrícola", error_remoto, f"{ruta_tmp} (copia anterior)")
             return ruta_tmp
         except Exception:
             pass
 
-    if os.path.exists("data/avance_agricola_mensual.parquet"):
-        return "data/avance_agricola_mensual.parquet"
+    ruta_local = _ruta_local("data/avance_agricola_mensual.parquet")
+    if ruta_local:
+        try:
+            _validar_parquet_duckdb(ruta_local)
+            if error_remoto:
+                _avisar_fallback("Avance agrícola", error_remoto, ruta_local)
+            return ruta_local
+        except Exception as exc:
+            st.warning(f"El respaldo local de avance agrícola no es un Parquet legible: {exc}")
+
+    if error_remoto:
+        _avisar_fallback("Avance agrícola", error_remoto)
+    else:
+        st.warning("Avance agrícola: no hay URL configurada ni archivo Parquet local disponible.")
     return None
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def cargar_avance_agricola(cultivos: tuple[str, ...] = (), estado: str = "Todos") -> pd.DataFrame:
-    """Consulta filtrada con DuckDB directo sobre el Parquet (mínimo consumo de RAM)."""
+    """Consulta el Parquet con DuckDB y garantiza el cierre de la conexión."""
     ruta = obtener_ruta_avance_parquet()
     if not ruta:
         return pd.DataFrame()
 
-    con = duckdb.connect()
-    conds = []
-    params = []
+    ruta_sql = str(ruta).replace("'", "''")
+    conds, params = [], []
     if cultivos:
-        placeholders = ", ".join(["?"] * len(cultivos))
-        conds.append(f"cultivo IN ({placeholders})")
+        conds.append("cultivo IN (" + ", ".join(["?"] * len(cultivos)) + ")")
         params.extend(cultivos)
     if estado and estado != "Todos":
         conds.append("estado = ?")
         params.append(estado)
-
     where_sql = f"WHERE {' AND '.join(conds)}" if conds else ""
-    df_av = con.execute(f"SELECT * FROM read_parquet('{ruta}') {where_sql}", params).df()
-    con.close()
+
+    con = duckdb.connect()
+    try:
+        df_av = con.execute(f"SELECT * FROM read_parquet('{ruta_sql}') {where_sql}", params).df()
+    except Exception as exc:
+        st.error(f"No fue posible consultar el Parquet de avance agrícola: {exc}")
+        return pd.DataFrame()
+    finally:
+        con.close()
 
     if not df_av.empty:
         if "anio_reporte" not in df_av.columns and "anio" in df_av.columns:
@@ -553,18 +673,38 @@ def cargar_avance_agricola(cultivos: tuple[str, ...] = (), estado: str = "Todos"
             df_av["anio_agricola"] = df_av["anio_reporte"]
     return df_av
 
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def cargar_catalogos_avance() -> dict:
+    """Obtiene catálogos del Parquet con una conexión y cierre garantizado."""
     ruta = obtener_ruta_avance_parquet()
     if not ruta:
         return {}
+    ruta_sql = str(ruta).replace("'", "''")
     con = duckdb.connect()
-    cultivos = con.execute(f"SELECT DISTINCT cultivo FROM read_parquet('{ruta}') WHERE cultivo IS NOT NULL ORDER BY cultivo").df()["cultivo"].tolist()
-    estados = ["Todos"] + con.execute(f"SELECT DISTINCT estado FROM read_parquet('{ruta}') WHERE estado IS NOT NULL ORDER BY estado").df()["estado"].tolist()
-    ciclos = con.execute(f"SELECT DISTINCT ciclo FROM read_parquet('{ruta}') WHERE ciclo IS NOT NULL ORDER BY ciclo").df()["ciclo"].tolist()
-    modalidades = con.execute(f"SELECT DISTINCT modalidad FROM read_parquet('{ruta}') WHERE modalidad IS NOT NULL ORDER BY modalidad").df()["modalidad"].tolist()
-    con.close()
-    return {"cultivos": cultivos, "estados": estados, "ciclos": ciclos, "modalidades": modalidades}
+    try:
+        consulta = f"""
+            SELECT
+                list_sort(list_distinct(list(cultivo) FILTER (WHERE cultivo IS NOT NULL))) AS cultivos,
+                list_sort(list_distinct(list(estado) FILTER (WHERE estado IS NOT NULL))) AS estados,
+                list_sort(list_distinct(list(ciclo) FILTER (WHERE ciclo IS NOT NULL))) AS ciclos,
+                list_sort(list_distinct(list(modalidad) FILTER (WHERE modalidad IS NOT NULL))) AS modalidades
+            FROM read_parquet('{ruta_sql}')
+        """
+        fila = con.execute(consulta).fetchone()
+        cultivos, estados, ciclos, modalidades = fila
+        return {
+            "cultivos": cultivos or [],
+            "estados": ["Todos"] + (estados or []),
+            "ciclos": ciclos or [],
+            "modalidades": modalidades or [],
+        }
+    except Exception as exc:
+        st.error(f"No fue posible leer los catálogos del avance agrícola: {exc}")
+        return {}
+    finally:
+        con.close()
+
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def cargar_resumen_ejecutivo_sniim(fuente: str) -> pd.DataFrame:
@@ -579,7 +719,7 @@ def cargar_resumen_ejecutivo_sniim(fuente: str) -> pd.DataFrame:
         """
         df = conn.query(q)
     else:
-        df = pd.read_csv("sniim_estandarizado.csv")
+        df = _leer_csv_local("sniim_estandarizado.csv")
         df = df[df["unidad"].astype(str).str.lower().str.contains("kilo|kg", na=False)]
 
     if not df.empty:
@@ -596,27 +736,18 @@ RIESGO_FITO_PARQUET_URL = os.getenv(
 
 @st.cache_data(ttl=21600, show_spinner=False)
 def cargar_riesgo_fitosanitario() -> pd.DataFrame:
-    """Descarga el Parquet de riesgo fitosanitario municipal (GDD + HR) desde Supabase Storage."""
-    url = RIESGO_FITO_PARQUET_URL
+    """Carga riesgo fitosanitario desde Storage o respaldo local, reportando fallas."""
+    url = _url_configurada("RIESGO_FITO_PARQUET_URL", RIESGO_FITO_PARQUET_URL)
     try:
-        if "RIESGO_FITO_PARQUET_URL" in st.secrets:
-            url = st.secrets["RIESGO_FITO_PARQUET_URL"]
-    except Exception:
-        pass
-
-    df_f = pd.DataFrame()
-    if url:
-        try:
-            resp = requests.get(url, timeout=60)
-            resp.raise_for_status()
-            df_f = pd.read_parquet(io.BytesIO(resp.content))
-        except Exception:
-            pass
-
-    if df_f.empty and os.path.exists("riesgo_fitosanitario_municipal.parquet"):
-        df_f = pd.read_parquet("riesgo_fitosanitario_municipal.parquet")
-    elif df_f.empty and os.path.exists("data/riesgo_fitosanitario_municipal.parquet"):
-        df_f = pd.read_parquet("data/riesgo_fitosanitario_municipal.parquet")
+        df_f = _leer_parquet_remoto(url, timeout=60)
+    except Exception as exc:
+        ruta_local = _ruta_local("riesgo_fitosanitario_municipal.parquet") or _ruta_local("data/riesgo_fitosanitario_municipal.parquet")
+        if ruta_local:
+            _avisar_fallback("Monitor fitosanitario", exc, ruta_local)
+            df_f = _leer_parquet_local(ruta_local, "el monitor fitosanitario")
+        else:
+            _avisar_fallback("Monitor fitosanitario", exc)
+            return pd.DataFrame()
 
     if not df_f.empty:
         for c in ("gdd_acumulado", "progreso_pct", "sembrada_ha"):
