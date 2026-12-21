@@ -10,6 +10,10 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
+from operaciones import obtener_configuracion, obtener_logger, registrar_excepcion
+
+_LOG = obtener_logger("siacon.app")
+
 from analytics import (
     COLUMNAS_METRICAS,
     UNIDADES_METRICAS,
@@ -1402,7 +1406,8 @@ if modulo_activo == "🌱 SIACON: Cierre y Mapas":
             else:
                 st.info("No se encontraron registros en la Base de Datos para esta combinación exacta de filtros.")
         except Exception as e:
-            st.warning(f"Error consultando la base de datos: {e}")
+            event_id = registrar_excepcion("consulta_dashboard_siacon", e, _LOG)
+            st.warning(f"No fue posible completar la consulta. Verifica la conexión e inténtalo nuevamente. Código: {event_id}.")
 
     st.markdown("---")
 
@@ -1423,8 +1428,11 @@ if modulo_activo == "🌱 SIACON: Cierre y Mapas":
     with c12:
         tipo_etiqueta = st.selectbox("🏷️ TOP 10 DESTACADOS", ["Mostrar Puntos y Tabla", "Ocultar"], disabled=not generar_mapa)
 
-    API_URL = "https://siacon-api-2m6lhlkauq-uc.a.run.app/consulta"
-    BASE_FILE_URL = "https://siacon-api-2m6lhlkauq-uc.a.run.app/archivos/"
+    API_BASE_URL = str(obtener_configuracion(
+        "SIACON_API_BASE_URL", "https://siacon-api-2m6lhlkauq-uc.a.run.app"
+    )).rstrip("/")
+    API_URL = f"{API_BASE_URL}/consulta"
+    BASE_FILE_URL = f"{API_BASE_URL}/archivos/"
 
     st.write("")
     col_btn1, col_btn2 = st.columns(2)
@@ -1596,7 +1604,8 @@ if modulo_activo == "🌱 SIACON: Cierre y Mapas":
                                             hide_index=True, use_container_width=True, height=min(420, 36 * (len(df_top_table) + 1)),
                                         )
                             except Exception as e:
-                                st.error(f"Error renderizando el mapa geoespacial: {e}")
+                                event_id = registrar_excepcion("renderizado_mapa_geoespacial", e, _LOG)
+                                st.error(f"No fue posible renderizar el mapa. Verifica los datos geográficos y filtros. Código: {event_id}.")
                             st.markdown("<br><hr>", unsafe_allow_html=True)
 
     # ----------------- ANÁLISIS PROFUNDO (CLOUD RUN) -----------------
@@ -1646,14 +1655,18 @@ if modulo_activo == "🌱 SIACON: Cierre y Mapas":
                                     else:
                                         errores_descarga.append(f"No se pudo validar {nombre_doc} (HTTP {r_doc.status_code}).")
                                 except Exception as e_dl:
-                                    errores_descarga.append(f"Error descargando {nombre_doc}: {e_dl}")
+                                    event_id = registrar_excepcion(f"descarga_reporte:{nombre_doc}", e_dl, _LOG)
+                                    errores_descarga.append(f"No se pudo descargar {nombre_doc}. Código: {event_id}.")
                         st.session_state["ia_reporte_cache"] = {"excels": excel_descargas, "errores": errores_descarga, "texto": datos.get("respuesta", "")}
                     else:
-                        st.error(f"❌ Error del agente: {datos.get('error', 'Desconocido')}")
+                        detalle_agente = str(datos.get("error", "El servicio devolvió una respuesta no satisfactoria."))
+                        event_id = registrar_excepcion("respuesta_error_agente", RuntimeError(detalle_agente), _LOG)
+                        st.error(f"El servicio de análisis no pudo completar la solicitud. Código: {event_id}.")
                 except requests.exceptions.ReadTimeout:
                     st.error("❌ El servidor tardó demasiado en responder (Timeout). Intenta reducir el rango de años.")
                 except Exception as e:
-                    st.error(f"❌ Error de conexión al contenedor: {e}")
+                    event_id = registrar_excepcion("conexion_agente_cloud_run", e, _LOG)
+                    st.error(f"No fue posible comunicarse con el servicio de análisis. Código de diagnóstico: {event_id}.")
 
     if st.session_state.get("ia_reporte_cache"):
         cache_ia = st.session_state["ia_reporte_cache"]

@@ -11,8 +11,10 @@ import logging
 import time
 from pathlib import Path
 
+from operaciones import obtener_configuracion, obtener_logger, registrar_excepcion
 
-_LOG = logging.getLogger("siacon.data")
+
+_LOG = obtener_logger("siacon.data")
 
 
 def _ruta_local(nombre: str) -> str | None:
@@ -25,14 +27,8 @@ def _ruta_local(nombre: str) -> str | None:
 
 
 def _url_configurada(nombre: str, valor_entorno: str) -> str:
-    """Prioriza secrets de Streamlit, luego variable de entorno y valor por defecto."""
-    try:
-        valor = st.secrets.get(nombre, None)
-        if valor:
-            return str(valor).strip()
-    except Exception:
-        pass
-    return str(os.getenv(nombre, valor_entorno) or "").strip()
+    """Resuelve URL desde entorno/secrets y conserva el endpoint público por defecto."""
+    return str(obtener_configuracion(nombre, valor_entorno) or "").strip()
 
 
 def _leer_csv_local(nombre: str, **kwargs) -> pd.DataFrame:
@@ -48,9 +44,8 @@ def _leer_parquet_local(ruta: str, fuente: str) -> pd.DataFrame:
     try:
         return pd.read_parquet(ruta)
     except Exception as exc:
-        mensaje = f"No fue posible leer el respaldo local de {fuente} ({ruta}): {type(exc).__name__}: {exc}"
-        st.error(mensaje)
-        _LOG.exception(mensaje)
+        event_id = registrar_excepcion(f"lectura_parquet_local:{fuente}", exc, _LOG)
+        st.error(f"No fue posible leer la copia local de {fuente}. Código de diagnóstico: {event_id}.")
         return pd.DataFrame()
 
 
@@ -66,12 +61,11 @@ def _leer_parquet_remoto(url: str, timeout: int = 60) -> pd.DataFrame:
 
 
 def _avisar_fallback(fuente: str, error: Exception, ruta_local: str | None = None) -> None:
-    detalle = f"{fuente}: no fue posible obtener la fuente remota ({type(error).__name__}: {error})."
+    event_id = registrar_excepcion(f"fallback_fuente:{fuente}", error, _LOG)
     if ruta_local:
-        st.warning(f"{detalle} Se utilizará la copia local: {ruta_local}")
+        st.warning(f"No fue posible actualizar {fuente}; se utilizará una copia local. Código: {event_id}.")
     else:
-        st.warning(f"{detalle} No hay una copia local disponible; el módulo mostrará datos no disponibles.")
-    _LOG.warning(detalle, exc_info=True)
+        st.warning(f"No fue posible obtener {fuente} y no hay copia local disponible. Código: {event_id}.")
 
 
 def _validar_parquet_duckdb(ruta: str) -> None:
@@ -113,7 +107,8 @@ def cargar_catalogos_siacon():
     except Exception as e:
         # No sustituir catálogos reales por ejemplos: eso puede inducir consultas
         # aparentemente válidas con opciones que no provienen de SIACON.
-        st.error(f"No fue posible cargar los catálogos SIACON desde Supabase: {type(e).__name__}: {e}")
+        event_id = registrar_excepcion("carga_catalogos_siacon", e, _LOG)
+        st.error(f"No fue posible cargar los catálogos oficiales de SIACON. Verifica la conexión. Código: {event_id}.")
         return ["Todos"], [], [], [], [], {}
 
 
@@ -145,7 +140,8 @@ def cargar_mapas_geojson():
             geo_municipios = procesar_geojson(json.load(f))
         return geo_estados, geo_municipios
     except Exception as e:
-        st.error(f"Error técnico detallado cargando GeoJSON: {e}")
+        event_id = registrar_excepcion("carga_geojson", e, _LOG)
+        st.error(f"No fue posible cargar los archivos geográficos. Verifica su ubicación e integridad. Código: {event_id}.")
         return None, None
 
 
@@ -586,7 +582,7 @@ def obtener_ruta_avance_parquet() -> str | None:
                 _validar_parquet_duckdb(ruta_tmp)
                 return ruta_tmp
             except Exception as exc:
-                _LOG.warning("La copia temporal de avance está dañada; se intentará actualizar: %s", exc)
+                registrar_excepcion("validacion_cache_avance", exc, _LOG)
 
     error_remoto = None
     if url:
@@ -631,7 +627,8 @@ def obtener_ruta_avance_parquet() -> str | None:
                 _avisar_fallback("Avance agrícola", error_remoto, ruta_local)
             return ruta_local
         except Exception as exc:
-            st.warning(f"El respaldo local de avance agrícola no es un Parquet legible: {exc}")
+            event_id = registrar_excepcion("validacion_respaldo_avance", exc, _LOG)
+            st.warning(f"El respaldo local de avance agrícola no pudo validarse. Código: {event_id}.")
 
     if error_remoto:
         _avisar_fallback("Avance agrícola", error_remoto)
@@ -661,7 +658,8 @@ def cargar_avance_agricola(cultivos: tuple[str, ...] = (), estado: str = "Todos"
     try:
         df_av = con.execute(f"SELECT * FROM read_parquet('{ruta_sql}') {where_sql}", params).df()
     except Exception as exc:
-        st.error(f"No fue posible consultar el Parquet de avance agrícola: {exc}")
+        event_id = registrar_excepcion("consulta_parquet_avance", exc, _LOG)
+        st.error(f"No fue posible consultar el avance agrícola. Código de diagnóstico: {event_id}.")
         return pd.DataFrame()
     finally:
         con.close()
@@ -700,7 +698,8 @@ def cargar_catalogos_avance() -> dict:
             "modalidades": modalidades or [],
         }
     except Exception as exc:
-        st.error(f"No fue posible leer los catálogos del avance agrícola: {exc}")
+        event_id = registrar_excepcion("catalogos_parquet_avance", exc, _LOG)
+        st.error(f"No fue posible leer los catálogos del avance agrícola. Código: {event_id}.")
         return {}
     finally:
         con.close()
