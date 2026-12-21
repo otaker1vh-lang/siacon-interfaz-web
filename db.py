@@ -335,8 +335,9 @@ def cargar_metadata_sniim():
                 "productos": prods,
                 "entidades": ents,
             }
-    except Exception:
-        pass
+    except Exception as exc:
+        event_id = registrar_excepcion("metadata_sniim_supabase", exc, _LOG)
+        _LOG.warning("Se intentará respaldo CSV para metadata SNIIM. Código: %s", event_id)
 
     try:
         df_local = _leer_csv_local("sniim_estandarizado.csv", usecols=["fecha", "producto", "entidad"])
@@ -351,8 +352,9 @@ def cargar_metadata_sniim():
                 "productos": sorted(df_local["producto"].dropna().unique().tolist()),
                 "entidades": ["Todas"] + sorted(df_local["entidad"].dropna().unique().tolist()),
             }
-    except Exception:
-        pass
+    except Exception as exc:
+        event_id = registrar_excepcion("metadata_sniim_csv", exc, _LOG)
+        _LOG.warning("No fue posible obtener metadata SNIIM desde CSV. Código: %s", event_id)
 
     return None
 
@@ -376,7 +378,8 @@ def cargar_unidades_sniim(productos: tuple[str, ...], entidad: str, fuente: str)
         try:
             res = conn.query(q, params=params)
             return res["unidad"].dropna().tolist()
-        except Exception:
+        except Exception as exc:
+            registrar_excepcion("unidades_sniim_supabase", exc, _LOG)
             return []
     else:
         df_local = _leer_csv_local("sniim_estandarizado.csv", usecols=["producto", "entidad", "unidad"])
@@ -716,7 +719,11 @@ def cargar_resumen_ejecutivo_sniim(fuente: str) -> pd.DataFrame:
             WHERE fecha >= (SELECT MAX(fecha) - INTERVAL '370 days' FROM sniim_precios)
               AND (LOWER(unidad) LIKE '%kilo%' OR LOWER(unidad) = 'kg')
         """
-        df = conn.query(q)
+        try:
+            df = conn.query(q)
+        except Exception as exc:
+            event_id = registrar_excepcion("resumen_ejecutivo_sniim_supabase", exc, _LOG)
+            raise RuntimeError(f"No fue posible consultar el resumen SNIIM en Supabase. Código: {event_id}.") from None
     else:
         df = _leer_csv_local("sniim_estandarizado.csv")
         df = df[df["unidad"].astype(str).str.lower().str.contains("kilo|kg", na=False)]

@@ -1,3 +1,4 @@
+import html
 import io
 import itertools
 import unicodedata
@@ -1686,7 +1687,7 @@ if modulo_activo == "🌱 SIACON: Cierre y Mapas":
             texto_respuesta = cache_ia["texto"]
             if "ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO" in texto_respuesta:
                 analisis_limpio = texto_respuesta.split("ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO")[-1].strip("=\n ")
-                st.markdown(f'<div class="analisis-box">{analisis_limpio}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="analisis-box">{html.escape(analisis_limpio)}</div>', unsafe_allow_html=True)
             else:
                 st.info(texto_respuesta)
 
@@ -2431,7 +2432,7 @@ elif modulo_activo == "💲 Precios SNIIM":
 
                 def _render_rank_card(titulo: str, items: list[tuple[str, str]], variante: str = ""):
                     filas_html = "".join(
-                        f"<div class='sniim-rank-item'><span>{k}</span><strong>{v}</strong></div>"
+                        f"<div class='sniim-rank-item'><span>{html.escape(str(k))}</span><strong>{html.escape(str(v))}</strong></div>"
                         for k, v in items
                     ) or "<div class='sniim-rank-item' style='color:#94a3b8;'>Sin datos</div>"
                     st.markdown(
@@ -2441,14 +2442,14 @@ elif modulo_activo == "💲 Precios SNIIM":
 
                 with rk1:
                     top_sem = [
-                        (f"{r['Producto']} <small style='color:#94a3b8;'>({r['Calidad']})</small>", f"<span style='color:#f87171;'>{r['Var. Semanal (%)']:+.1f}%</span>")
+                        (f"{r['Producto']} ({r['Calidad']})", f"{r['Var. Semanal (%)']:+.1f}%")
                         for _, r in df_prio.dropna(subset=["Var. Semanal (%)"]).nlargest(3, "Var. Semanal (%)").iterrows()
                     ]
                     _render_rank_card("📈 Mayor incremento semanal", top_sem, "sniim-card-crit")
 
                 with rk2:
                     top_mes = [
-                        (f"{r['Producto']} <small style='color:#94a3b8;'>({r['Calidad']})</small>", f"<span style='color:#fbbf24;'>{r['Var. Mensual (%)']:+.1f}%</span>")
+                        (f"{r['Producto']} ({r['Calidad']})", f"{r['Var. Mensual (%)']:+.1f}%")
                         for _, r in df_prio.dropna(subset=["Var. Mensual (%)"]).nlargest(3, "Var. Mensual (%)").iterrows()
                     ]
                     _render_rank_card("🗓️ Mayor incremento mensual", top_mes, "sniim-card-warn")
@@ -2456,12 +2457,12 @@ elif modulo_activo == "💲 Precios SNIIM":
                 with rk3:
                     prods_alerta = set(df_alertas["Producto"])
                     top_ent_al = df_mon[df_mon["producto"].isin(prods_alerta)].groupby("entidad")["producto"].nunique().nlargest(3)
-                    items_ent = [(ent_n, f"<span style='color:#38bdf8;'>{cnt_a} alertas</span>") for ent_n, cnt_a in top_ent_al.items()]
+                    items_ent = [(ent_n, f"{cnt_a} alertas") for ent_n, cnt_a in top_ent_al.items()]
                     _render_rank_card("📍 Entidades con más alertas", items_ent, "sniim-card-info")
 
                 with rk4:
                     top_racha = [
-                        (r["Producto"], f"<span style='color:#f97316;'>{int(r['Periodos al Alza'])} periodos</span>")
+                        (r["Producto"], f"{int(r['Periodos al Alza'])} periodos")
                         for _, r in df_prio.nlargest(3, "Periodos al Alza").iterrows()
                     ]
                     _render_rank_card("🔥 Incremento sostenido", top_racha, "sniim-card-warn")
