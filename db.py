@@ -34,20 +34,11 @@ def cargar_catalogos_siacon():
                 mapa_cv[cult] = sorted(grp["nomvariedad"].dropna().unique().tolist())
 
         return estados, cultivos, variedades, ciclos_db, modalidades_db, mapa_cv
-    except Exception:
-        return (
-            ["Todos", "Sinaloa", "Sonora", "Michoacán", "Jalisco", "Zacatecas"],
-            ["Maíz grano", "Frijol", "Sorgo grano", "Trigo grano"],
-            ["Blanco", "Amarillo", "Negro", "Pinto"],
-            ["Otoño-Invierno", "Primavera-Verano", "Perennes"],
-            ["Riego", "Temporal"],
-            {
-                "Maíz grano": ["Amarillo", "Blanco"],
-                "Frijol": ["Negro", "Pinto"],
-                "Sorgo grano": ["Sin clasificar"],
-                "Trigo grano": ["Cristalino", "Panificable"],
-            },
-        )
+    except Exception as e:
+        # No sustituir catálogos reales por ejemplos: eso puede inducir consultas
+        # aparentemente válidas con opciones que no provienen de SIACON.
+        st.error(f"No fue posible cargar los catálogos SIACON desde Supabase: {type(e).__name__}: {e}")
+        return ["Todos"], [], [], [], [], {}
 
 
 @st.cache_data(show_spinner=False)
@@ -146,6 +137,7 @@ def clausula_grupo_cultivos(grupo_sel: str) -> str:
     return ""
 
 
+@st.cache_data(ttl=900, show_spinner=False)
 def consultar_siacon(
     anios: tuple[int, int],
     grupo_cultivos_sel: str,
@@ -169,11 +161,11 @@ def consultar_siacon(
         COALESCE(v.nomvariedad, 'Sin variedad') as variedad,
         COALESCE(e.nomestado, 'Nacional') as estado,
         COALESCE(m.nommunicipio, 'General') as municipio,
-        SUM(COALESCE(a.volumenproduccion, 0)) as volumenproduccion,
-        SUM(COALESCE(a.sembrada, 0)) as sembrada,
-        SUM(COALESCE(a.cosechada, 0)) as cosechada,
-        SUM(COALESCE(a.siniestrada, 0)) as siniestrada,
-        SUM(COALESCE(a.valorproduccion, 0)) as valorproduccion
+        SUM(a.volumenproduccion) as volumenproduccion,
+        SUM(a.sembrada) as sembrada,
+        SUM(a.cosechada) as cosechada,
+        SUM(a.siniestrada) as siniestrada,
+        SUM(a.valorproduccion) as valorproduccion
     FROM agro_cierre_municipal a
     LEFT JOIN cat_cultivo c ON a.idcultivo = c.idcultivo
     LEFT JOIN cat_estado e ON a.idestado = e.idestado
