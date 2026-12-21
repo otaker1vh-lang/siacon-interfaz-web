@@ -11,6 +11,7 @@ import requests
 import streamlit as st
 
 from operaciones import obtener_configuracion, obtener_logger, registrar_excepcion
+from alertas import generar_alertas_integradas
 
 _LOG = obtener_logger("siacon.app")
 
@@ -509,6 +510,9 @@ DOMINIOS = {
     ],
     "Herramientas y consultas": [
         ("Mapas y reportes SIACON", "🌱 SIACON: Cierre y Mapas"),
+    ],
+    "Centro de alertas": [
+        ("Alertas agroalimentarias integradas", "🚨 Centro de Alertas"),
     ],
 }
 
@@ -4522,3 +4526,128 @@ elif modulo_activo == "🐛 Monitor Fitosanitario":
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         use_container_width=True, key="dl_fito_xlsx",
                     )
+
+elif modulo_activo == "🚨 Centro de Alertas":
+    st.markdown("## Centro de Alertas Agroalimentarias")
+    st.caption(
+        "Motor de señales preventivas que cruza fuentes disponibles. Las alertas son indicadores "
+        "de seguimiento, no diagnósticos ni pronósticos agronómicos. Cada fuente conserva su fecha, "
+        "cobertura y unidad originales."
+    )
+    st.warning(
+        "Las reglas de descenso productivo, variación de precios y proporción de siniestro usan "
+        "umbrales operativos configurables; no sustituyen umbrales oficiales ni validación técnica."
+    )
+    a1, a2, a3 = st.columns(3)
+    with a1:
+        usar_fito = st.checkbox("Monitor fitosanitario", value=True, key="alertas_usar_fito")
+        usar_avance = st.checkbox("Avance agrícola", value=False, key="alertas_usar_avance")
+    with a2:
+        usar_sniim = st.checkbox("Precios SNIIM", value=True, key="alertas_usar_sniim")
+        usar_siacon = st.checkbox("Comparar producción SIACON", value=False, key="alertas_usar_siacon")
+    with a3:
+        umbral_siniestro = st.number_input("Siniestro preventivo (%)", min_value=5.0, max_value=80.0, value=20.0, step=5.0, key="alertas_umbral_siniestro")
+        umbral_precio = st.number_input("Alza semanal preventiva (%)", min_value=3.0, max_value=50.0, value=8.0, step=1.0, key="alertas_umbral_precio")
+    generar = st.button("Analizar fuentes y generar alertas", type="primary", width="stretch", key="alertas_generar")
+    if generar:
+        fuentes = {}
+        errores_fuentes = []
+        try:
+            with st.spinner("Consultando fuentes seleccionadas y evaluando reglas..."):
+                if usar_fito:
+                    try:
+                        fuentes["fito"] = cargar_riesgo_fitosanitario()
+                    except Exception as exc:
+                        errores_fuentes.append("Monitor fitosanitario")
+                        registrar_excepcion("motor_alertas_fito", exc, _LOG)
+                if usar_avance:
+                    try:
+                        fuentes["avance"] = cargar_avance_agricola((), "Todos")
+                    except Exception as exc:
+                        errores_fuentes.append("Avance agrícola")
+                        registrar_excepcion("motor_alertas_avance", exc, _LOG)
+                if usar_sniim:
+                    try:
+                        meta_alertas = cargar_metadata_sniim()
+                        fuentes["sniim"] = cargar_resumen_ejecutivo_sniim(meta_alertas["fuente"]) if meta_alertas else pd.DataFrame()
+                    except Exception as exc:
+                        errores_fuentes.append("SNIIM")
+                        registrar_excepcion("motor_alertas_sniim", exc, _LOG)
+                if usar_siacon:
+                    try:
+                        anio_fin_alertas = pd.Timestamp.today().year - 1
+                        anio_ini_alertas = max(2003, anio_fin_alertas - 2)
+                        fuentes["siacon"] = consultar_siacon(
+                            anios=(anio_ini_alertas, anio_fin_alertas),
+                            grupo_cultivos_sel="Todos", cultivos_seleccionados=[],
+                            variedades_por_cultivo={}, variedades_globales=[],
+                            estado_input="Todos", municipio_input="", ciclos=[], modalidades=[],
+                        )
+                    except Exception as exc:
+                        errores_fuentes.append("SIACON")
+                        registrar_excepcion("motor_alertas_siacon", exc, _LOG)
+            df_alertas_motor = generar_alertas_integradas(
+                df_fito=fuentes.get("fito"), df_avance=fuentes.get("avance"),
+                df_sniim=fuentes.get("sniim"), df_siacon=fuentes.get("siacon"),
+                umbral_siniestro_pct=umbral_siniestro,
+                umbral_semanal_precio=umbral_precio,
+            )
+            st.session_state["alertas_motor_resultado"] = df_alertas_motor
+            st.session_state["alertas_motor_fuentes"] = {k: (0 if v is None else len(v)) for k, v in fuentes.items()}
+            st.session_state["alertas_motor_errores"] = errores_fuentes
+            st.session_state["alertas_motor_fecha"] = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M")
+        except Exception as exc:
+            event_id = registrar_excepcion("motor_alertas_integradas", exc, _LOG)
+            st.error(f"No fue posible completar el análisis de alertas. Código: {event_id}.")
+
+    resultado_alertas = st.session_state.get("alertas_motor_resultado")
+    if resultado_alertas is not None:
+        fuentes_usadas = st.session_state.get("alertas_motor_fuentes", {})
+        errores = st.session_state.get("alertas_motor_errores", [])
+        st.caption(f"Último análisis: {st.session_state.get('alertas_motor_fecha', 'N/D')} · Fuentes consultadas: {', '.join(fuentes_usadas) if fuentes_usadas else 'ninguna'}")
+        if errores:
+            st.warning("No fue posible consultar estas fuentes: " + ", ".join(errores) + ". Las demás se analizaron de forma independiente.")
+        n_crit = int(resultado_alertas["Nivel"].eq("Crítica").sum()) if not resultado_alertas.empty else 0
+        n_alt = int(resultado_alertas["Nivel"].eq("Alta").sum()) if not resultado_alertas.empty else 0
+        n_prev = int(resultado_alertas["Nivel"].eq("Preventiva").sum()) if not resultado_alertas.empty else 0
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Alertas críticas", f"{n_crit:,}")
+        k2.metric("Alertas altas", f"{n_alt:,}")
+        k3.metric("Preventivas", f"{n_prev:,}")
+        k4.metric("Total de señales", f"{len(resultado_alertas):,}")
+        if resultado_alertas.empty:
+            st.success("No se identificaron señales con los umbrales seleccionados y las fuentes consultadas. Esto no equivale a ausencia de riesgo.")
+        else:
+            filtros_alerta = st.columns(3)
+            with filtros_alerta[0]:
+                niveles_filtro = st.multiselect("Nivel", ["Crítica", "Alta", "Preventiva"], default=["Crítica", "Alta", "Preventiva"], key="alertas_niveles_filtro")
+            with filtros_alerta[1]:
+                cultivos_alerta = sorted(resultado_alertas["Cultivo"].dropna().unique().tolist())
+                cultivos_filtro = st.multiselect("Cultivo", cultivos_alerta, default=[], key="alertas_cultivos_filtro")
+            with filtros_alerta[2]:
+                estados_alerta = sorted(resultado_alertas["Estado"].dropna().unique().tolist())
+                estados_filtro = st.multiselect("Estado", estados_alerta, default=[], key="alertas_estados_filtro")
+            vista_alertas = resultado_alertas[resultado_alertas["Nivel"].isin(niveles_filtro)].copy()
+            if cultivos_filtro:
+                vista_alertas = vista_alertas[vista_alertas["Cultivo"].isin(cultivos_filtro)]
+            if estados_filtro:
+                vista_alertas = vista_alertas[vista_alertas["Estado"].isin(estados_filtro)]
+            st.dataframe(vista_alertas, width="stretch", hide_index=True, height=440)
+            st.download_button(
+                "Descargar alertas (CSV)", data=vista_alertas.to_csv(index=False).encode("utf-8-sig"),
+                file_name="alertas_agroalimentarias.csv", mime="text/csv", width="stretch",
+                key="alertas_descargar_csv",
+            )
+        with st.expander("Cobertura y reglas aplicadas", expanded=False):
+            st.write("Registros consultados por fuente:")
+            st.json(fuentes_usadas)
+            st.markdown(
+                "- **Fitosanidad:** conserva únicamente el último corte disponible y niveles ALTO/CRÍTICO.\n"
+                "- **Avance:** alerta cuando la proporción de superficie siniestrada alcanza el umbral elegido, si las columnas existen.\n"
+                "- **SNIIM:** detecta aumentos frente a observaciones de al menos 7 o 30 días anteriores; no representa precio en origen.\n"
+                "- **SIACON:** compara los dos últimos años consecutivos disponibles por cultivo, estado y municipio; no compara años con huecos.\n"
+                "- **Balanza comercial:** queda fuera de la severidad automática en esta primera versión porque la clasificación arancelaria no equivale de forma directa al catálogo de cultivos SIACON."
+            )
+    else:
+        st.info("Selecciona las fuentes y pulsa **Analizar fuentes y generar alertas**. Las consultas se ejecutan bajo demanda.")
+
