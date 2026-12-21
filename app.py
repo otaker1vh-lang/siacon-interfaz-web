@@ -599,6 +599,121 @@ if categoria_activa == "Inicio":
                 ultimo = df_home_anual.iloc[-1]
                 anio_ultimo = int(ultimo["anio"])
 
+                def _home_normalizar_estado(valor):
+                    if not isinstance(valor, str):
+                        return ""
+                    normalizado = unicodedata.normalize("NFD", valor.strip().lower())
+                    normalizado = "".join(c for c in normalizado if unicodedata.category(c) != "Mn")
+                    equivalencias = {
+                        "veracruz de ignacio de la llave": "veracruz",
+                        "coahuila de zaragoza": "coahuila",
+                        "michoacan de ocampo": "michoacan",
+                        "estado de mexico": "mexico",
+                    }
+                    return equivalencias.get(normalizado, normalizado)
+
+                # Mapa nacional: utiliza las mismas métricas agregadas que alimentan las tarjetas.
+                st.markdown("#### Mapa nacional interactivo · Producción por estado")
+                if geo_estados_data and geo_estados_data.get("features"):
+                    df_estados_home = agregar_siacon(
+                        df_home[df_home["anio"] == anio_ultimo].copy(), ["estado"]
+                    )
+                    df_estados_home["estado_key"] = df_estados_home["estado"].apply(_home_normalizar_estado)
+                    geo_estados_home = pd.DataFrame([
+                        {
+                            "geo_id": str(feature.get("id", i)),
+                            "estado_geo": feature.get("properties", {}).get("NOMGEO", ""),
+                            "estado_key": _home_normalizar_estado(feature.get("properties", {}).get("NOMGEO", "")),
+                        }
+                        for i, feature in enumerate(geo_estados_data.get("features", []))
+                    ])
+                    df_mapa_home = geo_estados_home.merge(
+                        df_estados_home, on="estado_key", how="left", suffixes=("", "_siacon")
+                    )
+                    df_mapa_home["volumenproduccion"] = pd.to_numeric(
+                        df_mapa_home.get("volumenproduccion"), errors="coerce"
+                    ).fillna(0)
+                    df_mapa_home["estado"] = df_mapa_home["estado"].fillna(df_mapa_home["estado_geo"])
+                    max_mapa_home = float(df_mapa_home["volumenproduccion"].max())
+                    fig_mapa_home = px.choropleth(
+                        df_mapa_home,
+                        geojson=geo_estados_data,
+                        locations="geo_id",
+                        featureidkey="id",
+                        color="volumenproduccion",
+                        color_continuous_scale=["#e2e8f0", "#a7f3d0", "#34d399", "#047857", "#064e3b"],
+                        range_color=(0, max_mapa_home if max_mapa_home > 0 else 1),
+                        hover_name="estado_geo",
+                        hover_data={
+                            "volumenproduccion": ":,.2f",
+                            "estado": False,
+                            "estado_key": False,
+                            "geo_id": False,
+                        },
+                    )
+                    fig_mapa_home.update_traces(
+                        marker_line_color="rgba(226,232,240,0.75)", marker_line_width=0.8
+                    )
+                    fig_mapa_home.update_geos(
+                        fitbounds="locations", visible=False,
+                        showcountries=False, showcoastlines=False,
+                        showland=True, landcolor="#0b1325",
+                    )
+                    fig_mapa_home.update_layout(
+                        template="plotly_dark", height=510,
+                        margin=dict(l=0, r=0, t=15, b=0),
+                        paper_bgcolor="rgba(0,0,0,0)",
+                        geo=dict(bgcolor="rgba(0,0,0,0)"),
+                        coloraxis_colorbar=dict(title="Toneladas", tickformat=",.0f"),
+                    )
+                    st.plotly_chart(
+                        fig_mapa_home, width="stretch", key="home_mapa_estados"
+                    )
+                    opciones_estados_home = sorted(
+                        [e for e in geo_estados_home["estado_geo"].dropna().unique() if e]
+                    )
+                    estado_previo = st.session_state.get("home_estado_seleccionado", "Nacional")
+                    opciones_selector = ["Nacional"] + opciones_estados_home
+                    if estado_previo not in opciones_selector:
+                        estado_previo = "Nacional"
+                    estado_foco = st.selectbox(
+                        "Selecciona un estado para actualizar los indicadores y las tendencias",
+                        opciones_selector,
+                        index=opciones_selector.index(estado_previo),
+                        key="home_estado_selector",
+                    )
+                    st.session_state["home_estado_seleccionado"] = estado_foco
+                else:
+                    st.warning("No está disponible el GeoJSON estatal; se mostrarán los indicadores nacionales.")
+                    estado_foco = "Nacional"
+
+                if estado_foco == "Nacional":
+                    df_home_foco = df_home.copy()
+                    etiqueta_foco = "Nacional"
+                else:
+                    df_home_foco = df_home[
+                        df_home["estado"].apply(_home_normalizar_estado)
+                        == _home_normalizar_estado(estado_foco)
+                    ].copy()
+                    etiqueta_foco = estado_foco
+
+                df_home_anual_foco = agregar_siacon(df_home_foco, ["anio"]).sort_values("anio")
+                df_home_anual_foco["anio"] = pd.to_numeric(
+                    df_home_anual_foco["anio"], errors="coerce"
+                )
+                df_home_anual_foco = df_home_anual_foco.dropna(subset=["anio"])
+                if df_home_anual_foco.empty:
+                    st.warning(
+                        f"No hay registros de SIACON para {etiqueta_foco} en el periodo seleccionado. "
+                        "Se muestran los indicadores nacionales como referencia."
+                    )
+                    df_home_foco = df_home.copy()
+                    df_home_anual_foco = df_home_anual.copy()
+                    etiqueta_foco = f"Nacional (sin datos para {estado_foco})"
+                ultimo = df_home_anual_foco.iloc[-1]
+                anio_ultimo = int(ultimo["anio"])
+                st.caption(f"Indicadores correspondientes a: **{etiqueta_foco} · {anio_ultimo}**")
+
                 def _home_numero(valor, decimales=1):
                     try:
                         numero = float(valor)
@@ -634,7 +749,7 @@ if categoria_activa == "Inicio":
                 graf1, graf2 = st.columns(2)
                 with graf1:
                     fig_prod_home = px.line(
-                        df_home_anual, x="anio", y="volumenproduccion", markers=True,
+                        df_home_anual_foco, x="anio", y="volumenproduccion", markers=True,
                         title="Producción agrícola", labels={"anio": "Año", "volumenproduccion": "Toneladas"},
                         template="plotly_dark",
                     )
@@ -642,15 +757,15 @@ if categoria_activa == "Inicio":
                     st.plotly_chart(fig_prod_home, width="stretch", key="home_grafica_produccion")
                 with graf2:
                     fig_sup_home = px.line(
-                        df_home_anual, x="anio", y="cosechada", markers=True,
+                        df_home_anual_foco, x="anio", y="cosechada", markers=True,
                         title="Superficie cosechada", labels={"anio": "Año", "cosechada": "Hectáreas"},
                         template="plotly_dark",
                     )
                     fig_sup_home.update_layout(margin=dict(l=10, r=10, t=55, b=10), height=330)
                     st.plotly_chart(fig_sup_home, width="stretch", key="home_grafica_superficie")
 
-                df_ultimo = df_home[df_home["anio"] == anio_ultimo]
-                if not df_ultimo.empty and "estado" in df_ultimo.columns:
+                df_ultimo = df_home_foco[df_home_foco["anio"] == anio_ultimo]
+                if estado_foco == "Nacional" and not df_ultimo.empty and "estado" in df_ultimo.columns:
                     top_estados = agregar_siacon(df_ultimo, ["estado"])
                     top_estados = top_estados.sort_values("volumenproduccion", ascending=False).head(5)
                     st.markdown(f"#### Cinco estados con mayor producción · {anio_ultimo}")
@@ -673,7 +788,7 @@ if categoria_activa == "Inicio":
                                     "siniestrada", "Rendimiento", "valorproduccion"]
                         if c in df_home_anual.columns
                     ]
-                    tabla_home = df_home_anual[columnas_home].rename(columns={
+                    tabla_home = df_home_anual_foco[columnas_home].rename(columns={
                         "anio": "Año", "volumenproduccion": "Producción (ton)",
                         "sembrada": "Superficie sembrada (ha)", "cosechada": "Superficie cosechada (ha)",
                         "siniestrada": "Superficie siniestrada (ha)", "Rendimiento": "Rendimiento (ton/ha)",
