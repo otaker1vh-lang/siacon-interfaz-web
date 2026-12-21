@@ -247,13 +247,17 @@ def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
         df_out[f"reporte_consecutivo_{sufijo}"] = consecutivo
         df_out[f"intervalo_meses_{sufijo}"] = salto
 
-    # En ambos casos se incluye anio_agricola para no restar acumulados de ciclos agrícolas distintos
+    # El acumulado oficial SIAP siempre corre por anio_agricola (no se reinicia el 1 de enero),
+    # por lo que Ene 2019 (anio_agricola=2019) debe restar Dic 2018 (anio_agricola=2019) en ambos modos.
     _calcular_delta(dims + ["anio_agricola"], "agricola")
-    _calcular_delta(dims + ["anio_agricola", "anio_reporte"], "calendario")
 
     for col in ("sembrada", "cosechada", "siniestrada", "produccion"):
+        df_out[f"{col}_mes_real_calendario"] = df_out[f"{col}_mes_real_agricola"]
+        df_out[f"{col}_revision_calendario"] = df_out[f"{col}_revision_agricola"]
         df_out[f"{col}_mes_real"] = df_out[f"{col}_mes_real_agricola"]
         df_out[f"{col}_revision"] = df_out[f"{col}_revision_agricola"]
+    df_out["reporte_consecutivo_calendario"] = df_out["reporte_consecutivo_agricola"]
+    df_out["intervalo_meses_calendario"] = df_out["intervalo_meses_agricola"]
     df_out["reporte_consecutivo"] = df_out["reporte_consecutivo_agricola"]
     return df_out.drop(columns=["_periodo_mensual"])
 
