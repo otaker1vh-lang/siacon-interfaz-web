@@ -6,6 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+import html
 
 COLUMNAS_BASE_SQL = [
     "volumenproduccion",
@@ -224,13 +225,16 @@ def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
     for c in ("anio_reporte", "anio_agricola", "mes"):
         df_out[c] = df_out[c].astype(int)
 
-    # Normalizar textos para que diciembre y enero siempre empaten en el mismo grupo
+    # Normalizar textos y decodificar entidades HTML (ej. Oto&ntilde;o -> Otoño)
     for c in dims:
-        df_out[c] = df_out[c].astype(str).str.strip().str.replace(r"\s+", " ", regex=True)
-    df_out["ciclo"] = (
-        df_out["ciclo"]
-        .str.replace(r"\s*-\s*", "-", regex=True)
-    )
+        df_out[c] = (
+            df_out[c]
+            .astype(str)
+            .map(html.unescape)
+            .str.strip()
+            .str.replace(r"\s+", " ", regex=True)
+        )
+    df_out["ciclo"] = df_out["ciclo"].str.replace(r"\s*-\s*", "-", regex=True)
 
     cols_num = ["sembrada", "cosechada", "siniestrada", "produccion"]
     for col in cols_num:
