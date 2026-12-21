@@ -64,6 +64,17 @@ st.markdown("""
     .siacon-module-icon { font-size:25px; margin-bottom:10px; }
     .siacon-module-title { color:#ffffff; font-size:16px; font-weight:700; margin-bottom:7px; }
     .siacon-module-description { color:#a9b8cc; font-size:13px; line-height:1.5; }
+    /* Acabado visual ejecutivo: jerarquía, superficies y controles consistentes. */
+    .block-container { padding-top: 1.35rem; padding-bottom: 2.5rem; max-width: 1600px; }
+    [data-testid="stMetric"] { background:linear-gradient(145deg,#17263b,#111c30); border:1px solid #2b405b; border-radius:14px; padding:16px 18px; }
+    [data-testid="stMetricLabel"] { color:#a9b8cc !important; font-size:0.82rem !important; }
+    [data-testid="stMetricValue"] { color:#f8fafc !important; font-weight:750 !important; }
+    div[data-testid="stVerticalBlockBorderWrapper"] { border-color:#2b405b !important; border-radius:14px !important; }
+    .stButton > button { border-radius:10px; font-weight:650; min-height:42px; transition:all .15s ease; }
+    .stButton > button[kind="primary"] { background:linear-gradient(100deg,#0f766e,#0d9488); border:0; color:white; }
+    .stButton > button[kind="primary"]:hover { background:linear-gradient(100deg,#0d9488,#14b8a6); border:0; }
+    [data-testid="stPlotlyChart"] { border:1px solid rgba(71,85,105,.45); border-radius:14px; padding:5px; background:rgba(15,23,42,.22); }
+    hr { border-color:#26364d !important; }
     div[role="radiogroup"] { gap:8px; }
     div[role="radiogroup"] label { background:#17263b; border:1px solid #334155; border-radius:9px; padding:7px 12px; }
 
@@ -632,27 +643,43 @@ if categoria_activa == "Inicio":
                     )
                     df_mapa_home["volumenproduccion"] = pd.to_numeric(
                         df_mapa_home.get("volumenproduccion"), errors="coerce"
-                    ).fillna(0)
+                    )
+                    df_mapa_home["tiene_registro"] = df_mapa_home["volumenproduccion"].notna()
                     df_mapa_home["estado"] = df_mapa_home["estado"].fillna(df_mapa_home["estado_geo"])
-                    max_mapa_home = float(df_mapa_home["volumenproduccion"].max())
+                    max_mapa_home = float(df_mapa_home["volumenproduccion"].max()) if df_mapa_home["tiene_registro"].any() else 0.0
+                    # Los estados sin registro quedan sin dato (fondo oscuro); un cero registrado
+                    # sí participa en la escala y no se confunde con ausencia de información.
                     fig_mapa_home = px.choropleth(
                         df_mapa_home,
                         geojson=geo_estados_data,
                         locations="geo_id",
                         featureidkey="id",
                         color="volumenproduccion",
-                        color_continuous_scale=["#e2e8f0", "#a7f3d0", "#34d399", "#047857", "#064e3b"],
+                        color_continuous_scale=[
+                            [0.00, "#fff1b8"], [0.18, "#fbbf24"],
+                            [0.42, "#f97316"], [0.68, "#0f766e"], [1.00, "#064e3b"],
+                        ],
                         range_color=(0, max_mapa_home if max_mapa_home > 0 else 1),
                         hover_name="estado_geo",
                         hover_data={
                             "volumenproduccion": ":,.2f",
+                            "tiene_registro": True,
                             "estado": False,
                             "estado_key": False,
                             "geo_id": False,
                         },
                     )
                     fig_mapa_home.update_traces(
-                        marker_line_color="rgba(226,232,240,0.75)", marker_line_width=0.8
+                        marker_line_color="rgba(203,213,225,0.82)", marker_line_width=1.05,
+                        colorbar=dict(
+                            title=dict(text="Toneladas", font=dict(size=13, color="#e2e8f0")),
+                            tickformat=",.0f", tickfont=dict(size=11, color="#cbd5e1"),
+                            outlinewidth=0, thickness=15, len=0.78,
+                        ),
+                        hovertemplate=(
+                            "<b>%{hovertext}</b><br>Producción: %{z:,.2f} ton"
+                            "<extra></extra>"
+                        ),
                     )
                     fig_mapa_home.update_geos(
                         fitbounds="locations", visible=False,
@@ -660,11 +687,11 @@ if categoria_activa == "Inicio":
                         showland=True, landcolor="#0b1325",
                     )
                     fig_mapa_home.update_layout(
-                        template="plotly_dark", height=510,
-                        margin=dict(l=0, r=0, t=15, b=0),
-                        paper_bgcolor="rgba(0,0,0,0)",
+                        template="plotly_dark", height=540,
+                        margin=dict(l=8, r=24, t=12, b=8),
+                        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                        font=dict(family="Inter, Segoe UI, sans-serif", color="#dbe5f1", size=12),
                         geo=dict(bgcolor="rgba(0,0,0,0)"),
-                        coloraxis_colorbar=dict(title="Toneladas", tickformat=",.0f"),
                     )
                     st.plotly_chart(
                         fig_mapa_home, width="stretch", key="home_mapa_estados"
@@ -753,7 +780,14 @@ if categoria_activa == "Inicio":
                         title="Producción agrícola", labels={"anio": "Año", "volumenproduccion": "Toneladas"},
                         template="plotly_dark",
                     )
-                    fig_prod_home.update_layout(margin=dict(l=10, r=10, t=55, b=10), height=330)
+                    fig_prod_home.update_traces(line=dict(color="#2dd4bf", width=3), marker=dict(size=7))
+                    fig_prod_home.update_layout(
+                        margin=dict(l=14, r=14, t=55, b=12), height=340,
+                        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                        font=dict(family="Inter, Segoe UI, sans-serif", color="#cbd5e1"),
+                        xaxis=dict(showgrid=False, zeroline=False),
+                        yaxis=dict(showgrid=True, gridcolor="rgba(148,163,184,.16)", zeroline=False),
+                    )
                     st.plotly_chart(fig_prod_home, width="stretch", key="home_grafica_produccion")
                 with graf2:
                     fig_sup_home = px.line(
@@ -761,7 +795,14 @@ if categoria_activa == "Inicio":
                         title="Superficie cosechada", labels={"anio": "Año", "cosechada": "Hectáreas"},
                         template="plotly_dark",
                     )
-                    fig_sup_home.update_layout(margin=dict(l=10, r=10, t=55, b=10), height=330)
+                    fig_sup_home.update_traces(line=dict(color="#fbbf24", width=3), marker=dict(size=7))
+                    fig_sup_home.update_layout(
+                        margin=dict(l=14, r=14, t=55, b=12), height=340,
+                        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                        font=dict(family="Inter, Segoe UI, sans-serif", color="#cbd5e1"),
+                        xaxis=dict(showgrid=False, zeroline=False),
+                        yaxis=dict(showgrid=True, gridcolor="rgba(148,163,184,.16)", zeroline=False),
+                    )
                     st.plotly_chart(fig_sup_home, width="stretch", key="home_grafica_superficie")
 
                 df_ultimo = df_home_foco[df_home_foco["anio"] == anio_ultimo]
