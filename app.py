@@ -12,6 +12,8 @@ import streamlit as st
 
 from operaciones import obtener_configuracion, obtener_logger, registrar_excepcion
 from alertas import generar_alertas_integradas, resumir_alertas_territoriales
+from seguimiento_alertas import (actualizar_historial, cambiar_atencion, exportar_historial,
+                                 importar_historial, huella_alerta)
 
 _LOG = obtener_logger("siacon.app")
 
@@ -4592,7 +4594,17 @@ elif modulo_activo == "🚨 Centro de Alertas":
                 umbral_siniestro_pct=umbral_siniestro,
                 umbral_semanal_precio=umbral_precio,
             )
+            activos, eventos, atenciones, df_seguimiento = actualizar_historial(
+                df_alertas_motor,
+                st.session_state.get("alertas_seguimiento_activos", {}),
+                st.session_state.get("alertas_seguimiento_eventos", []),
+                st.session_state.get("alertas_seguimiento_atenciones", {}),
+            )
+            st.session_state["alertas_seguimiento_activos"] = activos
+            st.session_state["alertas_seguimiento_eventos"] = eventos
+            st.session_state["alertas_seguimiento_atenciones"] = atenciones
             st.session_state["alertas_motor_resultado"] = df_alertas_motor
+            st.session_state["alertas_motor_fecha"] = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M")
             st.session_state["alertas_motor_fuentes"] = {k: (0 if v is None else len(v)) for k, v in fuentes.items()}
             st.session_state["alertas_motor_errores"] = errores_fuentes
             st.session_state["alertas_motor_fecha"] = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M")
@@ -4602,6 +4614,13 @@ elif modulo_activo == "🚨 Centro de Alertas":
 
     resultado_alertas = st.session_state.get("alertas_motor_resultado")
     if resultado_alertas is not None:
+        activos_seg = st.session_state.get("alertas_seguimiento_activos", {})
+        if not resultado_alertas.empty:
+            resultado_alertas = resultado_alertas.copy()
+            resultado_alertas["Seguimiento"] = resultado_alertas.apply(
+                lambda r: activos_seg.get(huella_alerta(r), {}).get("estado_seguimiento", "N/D"), axis=1)
+            resultado_alertas["Atención"] = resultado_alertas.apply(
+                lambda r: st.session_state.get("alertas_seguimiento_atenciones", {}).get(huella_alerta(r), "Pendiente"), axis=1)
         fuentes_usadas = st.session_state.get("alertas_motor_fuentes", {})
         errores = st.session_state.get("alertas_motor_errores", [])
         st.caption(f"Último análisis: {st.session_state.get('alertas_motor_fecha', 'N/D')} · Fuentes consultadas: {', '.join(fuentes_usadas) if fuentes_usadas else 'ninguna'}")
@@ -4771,6 +4790,63 @@ elif modulo_activo == "🚨 Centro de Alertas":
                     st.markdown(f"**Confianza de coincidencia:** {ficha['Confianza']}")
                     st.info(f"**Acción sugerida:** {ficha['Acción sugerida']}")
                     st.caption("La ficha documenta una señal analítica. Antes de intervenir, confirme el dato original, su fecha, cobertura y contexto técnico.")
+            st.markdown("### Control de atención")
+            if not vista_alertas.empty:
+                opciones_control = list(vista_alertas.index)
+                seleccion_control = st.selectbox(
+                    "Alerta para actualizar", opciones_control,
+                    format_func=lambda idx: f"{vista_alertas.loc[idx]['Nivel']} · {vista_alertas.loc[idx]['Cultivo']} · {vista_alertas.loc[idx]['Estado']} / {vista_alertas.loc[idx]['Municipio']}",
+                    key="alertas_control_seleccion",
+                )
+                fila_control = vista_alertas.loc[seleccion_control]
+                fp_control = huella_alerta(fila_control)
+                estados_atencion = ["Pendiente", "En revisión", "Atendida", "Descartada"]
+                estado_actual = st.session_state.get("alertas_seguimiento_atenciones", {}).get(fp_control, "Pendiente")
+                c_estado, c_nota, c_guardar = st.columns([1, 2, 1])
+                with c_estado:
+                    nuevo_estado = st.selectbox("Estado de atención", estados_atencion,
+                        index=estados_atencion.index(estado_actual) if estado_actual in estados_atencion else 0,
+                        key="alertas_control_estado")
+                with c_nota:
+                    nota_control = st.text_input("Nota de seguimiento (opcional)", key="alertas_control_nota")
+                with c_guardar:
+                    st.write("")
+                    if st.button("Guardar atención", type="primary", width="stretch", key="alertas_control_guardar"):
+                        atenciones, eventos = cambiar_atencion(
+                            fp_control, nuevo_estado,
+                            st.session_state.get("alertas_seguimiento_activos", {}),
+                            st.session_state.get("alertas_seguimiento_atenciones", {}),
+                            st.session_state.get("alertas_seguimiento_eventos", []), nota_control)
+                        st.session_state["alertas_seguimiento_atenciones"] = atenciones
+                        st.session_state["alertas_seguimiento_eventos"] = eventos
+                        st.success("Estado de atención actualizado en esta sesión.")
+                        st.rerun()
+
+            with st.expander("Historial de alertas y respaldo", expanded=False):
+                st.caption("La comparación identifica señales nuevas, vigentes, escaladas, reducidas o no detectadas en el último análisis. 'No detectada' no significa que el riesgo esté resuelto.")
+                eventos_hist = st.session_state.get("alertas_seguimiento_eventos", [])
+                if eventos_hist:
+                    df_hist = pd.DataFrame(eventos_hist)
+                    cols_hist = [c for c in ["fecha_evento", "evento", "Nivel", "Cultivo", "Estado", "Municipio", "Fuente", "estado_atencion", "Indicador"] if c in df_hist.columns]
+                    st.dataframe(df_hist[cols_hist].sort_values("fecha_evento", ascending=False), width="stretch", hide_index=True, height=300)
+                    st.download_button("Descargar respaldo del historial", data=exportar_historial(eventos_hist),
+                        file_name="historial_alertas_siacon.csv", mime="text/csv", key="alertas_historial_exportar")
+                else:
+                    st.info("Aún no hay eventos históricos registrados.")
+                archivo_hist = st.file_uploader("Recuperar historial desde un respaldo CSV", type=["csv"], key="alertas_historial_importar")
+                if archivo_hist is not None and st.button("Importar historial", key="alertas_historial_importar_btn"):
+                    try:
+                        importados = pd.read_csv(archivo_hist)
+                        activos_i, eventos_i, atenciones_i = importar_historial(importados)
+                        st.session_state["alertas_seguimiento_activos"] = activos_i
+                        st.session_state["alertas_seguimiento_eventos"] = eventos_i
+                        st.session_state["alertas_seguimiento_atenciones"] = atenciones_i
+                        st.success(f"Historial recuperado: {len(eventos_i):,} eventos.")
+                        st.rerun()
+                    except Exception as exc:
+                        registrar_excepcion("importar_historial_alertas", exc, _LOG)
+                        st.error("No se pudo importar el respaldo. Verifica que sea un CSV exportado por este módulo.")
+
             st.download_button(
                 "Descargar alertas (CSV)", data=vista_alertas.to_csv(index=False).encode("utf-8-sig"),
                 file_name="alertas_agroalimentarias.csv", mime="text/csv", width="stretch",
