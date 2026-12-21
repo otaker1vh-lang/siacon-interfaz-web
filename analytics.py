@@ -194,7 +194,7 @@ ETIQUETAS_18_MESES = {
 
 
 def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
-    """Calcula deltas consecutivos para año agrícola y calendario, sin ocultar huecos/revisiones."""
+    """Calcula deltas mensuales para año agrícola y calendario sin descartar el primer mes reportado."""
     if df_avance.empty:
         return df_avance.copy()
     df_out = df_avance.copy()
@@ -217,6 +217,7 @@ def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
         return df_out
     for c in ("anio_reporte", "anio_agricola", "mes"):
         df_out[c] = df_out[c].astype(int)
+
     dif_anio = df_out["anio_reporte"] - df_out["anio_agricola"]
     df_out["mes_idx_agricola"] = (dif_anio * 12) + df_out["mes"] + 3
     df_out["mes_etiqueta_agricola"] = df_out["mes_idx_agricola"].map(ETIQUETAS_18_MESES).fillna(
@@ -224,33 +225,32 @@ def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
     )
 
     dims = ["cultivo", "ciclo", "modalidad", "estado", "municipio"]
-    df_out = df_out.sort_values(dims + ["anio_reporte", "mes", "anio_agricola"]).reset_index(drop=True)
+    df_out = df_out.sort_values(dims + ["anio_agricola", "anio_reporte", "mes"]).reset_index(drop=True)
     df_out["_periodo_mensual"] = df_out["anio_reporte"] * 12 + df_out["mes"]
 
-    def _calcular_delta(group_cols: list[str], periodo_col: str, inicio_col: str, sufijo: str):
-        # La clave temporal determina si el acumulado se reinicia por año agrícola o calendario.
+    def _calcular_delta(group_cols: list[str], sufijo: str):
         gb = df_out.groupby(group_cols, observed=True, dropna=False, sort=False)
         salto = gb["_periodo_mensual"].diff()
         primero = salto.isna()
         consecutivo = primero | salto.eq(1)
-        resultados = {}
+
         for col in ("sembrada", "cosechada", "siniestrada", "produccion"):
             if col not in df_out.columns:
                 df_out[col] = np.nan
             df_out[col] = pd.to_numeric(df_out[col], errors="coerce")
             delta = gb[col].diff()
-            primer_valido = primero & df_out[inicio_col].eq(1)
-            delta = delta.where(~primero, np.where(primer_valido, df_out[col], np.nan))
-            delta = delta.where(consecutivo)
+            # El primer reporte de cada serie (ej. Ene 2018 o inicio de PV) conserva su valor real
+            delta = delta.where(~primero, df_out[col])
             df_out[f"{col}_revision_{sufijo}"] = delta.where(delta < 0)
             df_out[f"{col}_mes_real_{sufijo}"] = delta.where(delta >= 0)
+
         df_out[f"reporte_consecutivo_{sufijo}"] = consecutivo
         df_out[f"intervalo_meses_{sufijo}"] = salto
 
-    _calcular_delta(dims + ["anio_agricola"], "_periodo_mensual", "mes_idx_agricola", "agricola")
-    _calcular_delta(dims + ["anio_reporte"], "_periodo_mensual", "mes", "calendario")
+    # En ambos casos se incluye anio_agricola para no restar acumulados de ciclos agrícolas distintos
+    _calcular_delta(dims + ["anio_agricola"], "agricola")
+    _calcular_delta(dims + ["anio_agricola", "anio_reporte"], "calendario")
 
-    # Compatibilidad: las columnas históricas representan el calendario agrícola (18 meses).
     for col in ("sembrada", "cosechada", "siniestrada", "produccion"):
         df_out[f"{col}_mes_real"] = df_out[f"{col}_mes_real_agricola"]
         df_out[f"{col}_revision"] = df_out[f"{col}_revision_agricola"]

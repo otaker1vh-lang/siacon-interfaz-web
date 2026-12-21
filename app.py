@@ -2038,13 +2038,14 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                         margin=dict(l=15, r=15, t=40, b=20),
                         height=max(380, len(df_ciclo_top) * 34),
                     )
-                    fig_gantt.add_vline(
-                        x=mes_feno_sel,
-                        line_dash="dash",
-                        line_color="#38bdf8",
-                        annotation_text=f"Corte: {mapa_ejes.get(mes_feno_sel, mes_feno_sel)}",
-                        annotation_font_color="#38bdf8",
-                    )
+                    if mes_feno_sel is not None:
+                        fig_gantt.add_vline(
+                            x=mes_feno_sel,
+                            line_dash="dash",
+                            line_color="#38bdf8",
+                            annotation_text=f"Corte: {mapa_ejes.get(mes_feno_sel, mes_feno_sel)}",
+                            annotation_font_color="#38bdf8",
+                        )
                     st.plotly_chart(fig_gantt, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_gantt_feno")
 
                     st.dataframe(
@@ -3211,6 +3212,12 @@ elif modulo_activo == "🌎 Balanza Comercial":
             )
             bk4.metric("📊 Tasa de Cobertura", f"{cobertura:,.1f}%")
 
+            MESES_NOM = {
+                1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+                5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+                9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
+            }
+
             tab_bal_ev, tab_bal_mensual, tab_bal_analisis, tab_bal_sk, tab_bal_top = st.tabs([
                     "📊 Evolución de la Balanza",
                     "📅 Mensual y Acumulado",
@@ -3313,11 +3320,6 @@ elif modulo_activo == "🌎 Balanza Comercial":
                     if df_mf.empty:
                         st.warning("Sin registros mensuales para los filtros seleccionados.")
                     else:
-                        MESES_NOM = {
-                            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-                            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-                            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
-                        }
                         anios_m_disp = sorted(df_mf["anio"].dropna().unique().astype(int).tolist())
                         default_anios_m = anios_m_disp[-3:] if len(anios_m_disp) >= 3 else anios_m_disp
 
