@@ -534,11 +534,159 @@ categoria_activa = st.radio(
 if categoria_activa == "Inicio":
     st.markdown("# Centro de información agroalimentaria")
     st.markdown(
-        "Consulta integrada de estadísticas agrícolas, avance productivo, mercados, "
-        "comercio exterior y alertas fitosanitarias."
+        "Panorama nacional de la producción agrícola y acceso integrado a información de "
+        "avance productivo, mercados, comercio exterior y sanidad agroalimentaria."
     )
-    st.markdown("### Explora la información")
 
+    st.markdown("### Resumen ejecutivo · SIACON")
+    st.caption(
+        "Indicadores nacionales calculados a partir de los registros oficiales de cierre municipal. "
+        "Selecciona el periodo y genera el resumen cuando lo necesites."
+    )
+    c_periodo, c_accion = st.columns([2, 1])
+    with c_periodo:
+        periodo_inicio, periodo_fin = st.slider(
+            "Periodo de consulta", min_value=2003, max_value=2025,
+            value=(2018, 2025), step=1, key="home_periodo_siacon",
+        )
+    with c_accion:
+        st.write("")
+        generar_resumen_home = st.button(
+            "Generar resumen nacional", type="primary", use_container_width=True,
+            key="home_generar_resumen",
+        )
+
+    if generar_resumen_home:
+        try:
+            with st.spinner("Consultando los cierres municipales de SIACON..."):
+                df_home_raw = consultar_siacon(
+                    anios=(periodo_inicio, periodo_fin),
+                    grupo_cultivos_sel="Todos",
+                    cultivos_seleccionados=[],
+                    variedades_por_cultivo={},
+                    variedades_globales=[],
+                    estado_input="Todos",
+                    municipio_input="",
+                    ciclos=[],
+                    modalidades=[],
+                )
+            if df_home_raw is None or df_home_raw.empty:
+                st.session_state.pop("home_resumen_siacon", None)
+                st.warning("SIACON no devolvió registros para el periodo seleccionado.")
+            else:
+                st.session_state["home_resumen_siacon"] = {
+                    "periodo": (periodo_inicio, periodo_fin),
+                    "datos": df_home_raw,
+                }
+        except Exception as exc:
+            event_id = registrar_excepcion("resumen_ejecutivo_inicio", exc, _LOG)
+            st.error(
+                f"No fue posible generar el resumen nacional de SIACON. "
+                f"Código de diagnóstico: {event_id}."
+            )
+
+    resumen_home = st.session_state.get("home_resumen_siacon")
+    if resumen_home:
+        periodo_guardado = resumen_home.get("periodo", ())
+        if periodo_guardado != (periodo_inicio, periodo_fin):
+            st.info("El resumen mostrado corresponde al periodo anterior. Genera nuevamente para actualizarlo.")
+        else:
+            df_home = calcular_metricas_ponderadas(resumen_home["datos"].copy())
+            df_home_anual = agregar_siacon(df_home, ["anio"]).sort_values("anio")
+            df_home_anual["anio"] = pd.to_numeric(df_home_anual["anio"], errors="coerce")
+            df_home_anual = df_home_anual.dropna(subset=["anio"])
+            if not df_home_anual.empty:
+                ultimo = df_home_anual.iloc[-1]
+                anio_ultimo = int(ultimo["anio"])
+
+                def _home_numero(valor, decimales=1):
+                    try:
+                        numero = float(valor)
+                        return f"{numero:,.{decimales}f}" if np.isfinite(numero) else "Sin dato"
+                    except (TypeError, ValueError):
+                        return "Sin dato"
+
+                def _home_compacto(valor, unidad):
+                    try:
+                        numero = float(valor)
+                        if not np.isfinite(numero):
+                            return "Sin dato"
+                        if abs(numero) >= 1_000_000:
+                            return f"{numero / 1_000_000:,.2f} M {unidad}"
+                        if abs(numero) >= 1_000:
+                            return f"{numero / 1_000:,.1f} mil {unidad}"
+                        return f"{numero:,.1f} {unidad}"
+                    except (TypeError, ValueError):
+                        return "Sin dato"
+
+                st.caption(f"Último año con registros dentro del periodo: **{anio_ultimo}**")
+                k1, k2, k3, k4 = st.columns(4)
+                k1.metric("Producción", _home_compacto(ultimo.get("volumenproduccion"), "ton"))
+                k2.metric("Superficie cosechada", _home_compacto(ultimo.get("cosechada"), "ha"))
+                k3.metric("Rendimiento", f"{_home_numero(ultimo.get('Rendimiento'), 2)} ton/ha")
+                k4.metric(
+                    "Valor de producción",
+                    (f"${float(ultimo['valorproduccion']) / 1_000_000:,.2f} mil millones"
+                     if pd.notna(ultimo.get("valorproduccion")) else "Sin dato"),
+                )
+
+                st.markdown("#### Evolución nacional")
+                graf1, graf2 = st.columns(2)
+                with graf1:
+                    fig_prod_home = px.line(
+                        df_home_anual, x="anio", y="volumenproduccion", markers=True,
+                        title="Producción agrícola", labels={"anio": "Año", "volumenproduccion": "Toneladas"},
+                        template="plotly_dark",
+                    )
+                    fig_prod_home.update_layout(margin=dict(l=10, r=10, t=55, b=10), height=330)
+                    st.plotly_chart(fig_prod_home, width="stretch", key="home_grafica_produccion")
+                with graf2:
+                    fig_sup_home = px.line(
+                        df_home_anual, x="anio", y="cosechada", markers=True,
+                        title="Superficie cosechada", labels={"anio": "Año", "cosechada": "Hectáreas"},
+                        template="plotly_dark",
+                    )
+                    fig_sup_home.update_layout(margin=dict(l=10, r=10, t=55, b=10), height=330)
+                    st.plotly_chart(fig_sup_home, width="stretch", key="home_grafica_superficie")
+
+                df_ultimo = df_home[df_home["anio"] == anio_ultimo]
+                if not df_ultimo.empty and "estado" in df_ultimo.columns:
+                    top_estados = agregar_siacon(df_ultimo, ["estado"])
+                    top_estados = top_estados.sort_values("volumenproduccion", ascending=False).head(5)
+                    st.markdown(f"#### Cinco estados con mayor producción · {anio_ultimo}")
+                    if not top_estados.empty:
+                        fig_top_home = px.bar(
+                            top_estados.sort_values("volumenproduccion"),
+                            x="volumenproduccion", y="estado", orientation="h",
+                            labels={"volumenproduccion": "Toneladas", "estado": "Estado"},
+                            template="plotly_dark",
+                        )
+                        fig_top_home.update_layout(
+                            margin=dict(l=10, r=10, t=15, b=10), height=300,
+                            yaxis_title=None,
+                        )
+                        st.plotly_chart(fig_top_home, width="stretch", key="home_top_estados")
+
+                with st.expander("Ver tabla anual del resumen"):
+                    columnas_home = [
+                        c for c in ["anio", "volumenproduccion", "sembrada", "cosechada",
+                                    "siniestrada", "Rendimiento", "valorproduccion"]
+                        if c in df_home_anual.columns
+                    ]
+                    tabla_home = df_home_anual[columnas_home].rename(columns={
+                        "anio": "Año", "volumenproduccion": "Producción (ton)",
+                        "sembrada": "Superficie sembrada (ha)", "cosechada": "Superficie cosechada (ha)",
+                        "siniestrada": "Superficie siniestrada (ha)", "Rendimiento": "Rendimiento (ton/ha)",
+                        "valorproduccion": "Valor de producción (miles de pesos)",
+                    })
+                    st.dataframe(tabla_home, hide_index=True, width="stretch")
+            else:
+                st.info("No hay valores anuales válidos para presentar en el resumen.")
+    else:
+        st.info("El resumen ejecutivo aún no se ha generado. Selecciona un periodo y pulsa el botón para consultar SIACON.")
+
+    st.divider()
+    st.markdown("### Explora los módulos")
     accesos = [
         ("🌱", "Producción agrícola", "Cierres históricos, indicadores, mapas estatales y municipales.", "Producción agrícola", "Cierre SIACON y mapas"),
         ("🌾", "Avance agrícola", "Seguimiento de siembras y cosechas por periodo y territorio.", "Producción agrícola", "Avance de siembras y cosechas"),
@@ -570,14 +718,9 @@ if categoria_activa == "Inicio":
                     args=(destino, destino_modulo),
                 )
 
-    st.markdown("### Indicadores y fuentes")
-    st.info(
-        "Los valores se consultan dentro de cada módulo con sus filtros, periodos y unidades. "
-        "El panel de inicio no presenta cifras agregadas sin aplicar un contexto de consulta."
-    )
     st.caption(
-        "Fuentes integradas en la aplicación: SIACON, avance agrícola, SNIIM, "
-        "balanza comercial y monitor fitosanitario. La disponibilidad se verifica al abrir cada módulo."
+        "Fuentes adicionales disponibles en sus respectivos módulos: avance agrícola, SNIIM, "
+        "balanza comercial y monitor fitosanitario. Sus periodos y coberturas se consultan por separado."
     )
     st.stop()
 
