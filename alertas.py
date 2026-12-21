@@ -240,3 +240,32 @@ def generar_alertas_integradas(df_fito=None, df_avance=None, df_sniim=None, df_s
         out["_orden"] = out["Nivel"].map(orden).fillna(9)
         out = out.sort_values(["_orden", "Fecha", "Cultivo"], ascending=[True, False, True]).drop(columns="_orden").reset_index(drop=True)
     return out
+
+
+def resumir_alertas_territoriales(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Resume señales por estado y municipio; cuenta alertas sin mezclar magnitudes."""
+    cols = ["Estado", "Municipio", "Cultivo", "Fuente", "Nivel"]
+    if df is None or df.empty or not set(cols).issubset(df.columns):
+        vacio = pd.DataFrame(columns=["estado_key", "alertas", "severidad_max", "cultivos", "fuentes", "municipios"])
+        return vacio.copy(), vacio.copy()
+    d = df.copy()
+    equivalencias_estado = {
+        "veracruz de ignacio de la llave": "veracruz",
+        "coahuila de zaragoza": "coahuila",
+        "michoacan de ocampo": "michoacan",
+        "estado de mexico": "mexico",
+    }
+    d["estado_key"] = d["Estado"].map(lambda x: equivalencias_estado.get(normalizar_texto(x), normalizar_texto(x)))
+    d["municipio_key"] = d["Municipio"].map(normalizar_texto)
+    d["severidad"] = d["Nivel"].map({"Preventiva": 1, "Alta": 2, "Crítica": 3}).fillna(0).astype(int)
+    d = d[d["estado_key"].ne("") & d["estado_key"].ne("nacional")]
+    estados = d.groupby("estado_key", as_index=False).agg(
+        alertas=("Nivel", "size"), severidad_max=("severidad", "max"),
+        cultivos=("Cultivo", "nunique"), municipios=("Municipio", "nunique"),
+        fuentes=("Fuente", "nunique"),
+    )
+    municipios = d[d["municipio_key"].ne("") & d["municipio_key"].ne("no identificado")].groupby(
+        ["estado_key", "municipio_key"], as_index=False
+    ).agg(alertas=("Nivel", "size"), severidad_max=("severidad", "max"),
+          cultivos=("Cultivo", "nunique"), fuentes=("Fuente", "nunique"))
+    return estados, municipios

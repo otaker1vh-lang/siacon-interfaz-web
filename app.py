@@ -11,7 +11,7 @@ import requests
 import streamlit as st
 
 from operaciones import obtener_configuracion, obtener_logger, registrar_excepcion
-from alertas import generar_alertas_integradas
+from alertas import generar_alertas_integradas, resumir_alertas_territoriales
 
 _LOG = obtener_logger("siacon.app")
 
@@ -4615,6 +4615,112 @@ elif modulo_activo == "🚨 Centro de Alertas":
         k2.metric("Alertas altas", f"{n_alt:,}")
         k3.metric("Preventivas", f"{n_prev:,}")
         k4.metric("Total de señales", f"{len(resultado_alertas):,}")
+
+        # Panel territorial: agrega señales sin sumar magnitudes de fuentes distintas.
+        # El indicador cartográfico es número de alertas, no un índice de riesgo agronómico.
+        if not resultado_alertas.empty:
+            st.markdown("### Distribución territorial de alertas")
+            st.caption("El mapa contabiliza señales generadas por el motor. No representa probabilidad de daño ni superficie afectada.")
+            def _alerta_norm_geo(valor):
+                n = normalizar_texto(valor)
+                equivalencias = {
+                    "veracruz de ignacio de la llave": "veracruz",
+                    "coahuila de zaragoza": "coahuila",
+                    "michoacan de ocampo": "michoacan",
+                    "estado de mexico": "mexico",
+                    "ciudad de mexico": "ciudad de mexico",
+                }
+                return equivalencias.get(n, n)
+
+            alertas_geo = resultado_alertas.copy()
+            alertas_geo["_estado_key"] = alertas_geo["Estado"].map(_alerta_norm_geo)
+            alertas_geo["_municipio_key"] = alertas_geo["Municipio"].map(_alerta_norm_geo)
+            alertas_geo["_severidad"] = alertas_geo["Nivel"].map({"Preventiva": 1, "Alta": 2, "Crítica": 3}).fillna(0).astype(int)
+            estados_geo = alertas_geo[alertas_geo["_estado_key"].ne("") & alertas_geo["_estado_key"].ne("nacional")]
+            resumen_estados_alerta, resumen_municipios_alerta = resumir_alertas_territoriales(resultado_alertas)
+            c_mapa_estado, c_mapa_municipio = st.columns([1, 1])
+            with c_mapa_estado:
+                st.markdown("#### Alertas por entidad")
+                if geo_estados_data and geo_estados_data.get("features") and not estados_geo.empty:
+                    geo_est_recs = []
+                    for i, feat in enumerate(geo_estados_data["features"]):
+                        props = feat.get("properties", {})
+                        geo_est_recs.append({
+                            "geo_id": str(feat.get("id", props.get("CVEGEO", props.get("CVE_ENT", i)))),
+                            "estado_geo": props.get("NOMGEO", props.get("NOM_ENT", "")),
+                            "_estado_key": _alerta_norm_geo(props.get("NOMGEO", props.get("NOM_ENT", ""))),
+                        })
+                    df_geo_est = pd.DataFrame(geo_est_recs)
+                    df_mapa_est_alertas = df_geo_est.merge(
+                        resumen_estados_alerta.rename(columns={"estado_key": "_estado_key"}),
+                        on="_estado_key", how="left"
+                    )
+                    df_mapa_est_alertas["alertas"] = df_mapa_est_alertas["alertas"].fillna(0)
+                    df_mapa_est_alertas["severidad_max"] = df_mapa_est_alertas["severidad_max"].fillna(0)
+                    fig_alertas_est = px.choropleth(
+                        df_mapa_est_alertas, geojson=geo_estados_data, locations="geo_id",
+                        featureidkey="id", color="alertas",
+                        color_continuous_scale=[[0, "#243247"], [0.25, "#facc15"], [0.6, "#f97316"], [1, "#b91c1c"]],
+                        hover_name="estado_geo", hover_data={"alertas": True, "cultivos": True, "municipios": True, "geo_id": False, "_estado_key": False, "severidad_max": False},
+                    )
+                    fig_alertas_est.update_geos(fitbounds="locations", visible=False, showcountries=False, showcoastlines=False, bgcolor="rgba(0,0,0,0)")
+                    fig_alertas_est.update_traces(marker_line_color="#94a3b8", marker_line_width=0.8, colorbar_title="Alertas")
+                    fig_alertas_est.update_layout(template="plotly_dark", height=430, margin=dict(l=0,r=0,t=5,b=0), paper_bgcolor="rgba(0,0,0,0)", geo=dict(bgcolor="rgba(0,0,0,0)"))
+                    st.plotly_chart(fig_alertas_est, width="stretch", key="alertas_mapa_estatal")
+                else:
+                    st.info("No hay alertas con entidad identificada o no está disponible el GeoJSON estatal.")
+
+            with c_mapa_municipio:
+                st.markdown("#### Alertas por municipio")
+                estados_con_municipio = sorted([x for x in estados_geo["Estado"].dropna().unique() if str(x).strip()])
+                estado_mapa = st.selectbox("Entidad para explorar municipios", estados_con_municipio, key="alertas_mapa_estado_municipal") if estados_con_municipio else None
+                if estado_mapa and geo_municipios_data and geo_municipios_data.get("features"):
+                    alertas_mun = alertas_geo[
+                        (alertas_geo["_estado_key"] == _alerta_norm_geo(estado_mapa)) &
+                        (alertas_geo["_municipio_key"].ne("")) &
+                        (alertas_geo["_municipio_key"] != "no identificado")
+                    ]
+                    df_count_mun = resumen_municipios_alerta[
+                        resumen_municipios_alerta["estado_key"] == _alerta_norm_geo(estado_mapa)
+                    ].drop(columns=["estado_key"]).rename(columns={"municipio_key": "_municipio_key"})
+                    geo_mun_recs = []
+                    geojson_mun_estado_features = []
+                    # CVE_ENT permite filtrar el GeoJSON por entidad; los nombres se homologan sin acentos.
+                    clave_estado_geo = None
+                    for feat_est in (geo_estados_data or {}).get("features", []):
+                        pr = feat_est.get("properties", {})
+                        if _alerta_norm_geo(pr.get("NOMGEO", pr.get("NOM_ENT", ""))) == _alerta_norm_geo(estado_mapa):
+                            clave_estado_geo = str(pr.get("CVE_ENT", pr.get("CVEGEO", "")))[:2]
+                            break
+                    for i, feat in enumerate(geo_municipios_data["features"]):
+                        pr = feat.get("properties", {})
+                        cv_ent = str(pr.get("CVE_ENT", pr.get("CVEGEO", "")))[:2]
+                        if clave_estado_geo and cv_ent and cv_ent != clave_estado_geo:
+                            continue
+                        geo_mun_recs.append({"geo_id": str(feat.get("id", pr.get("CVEGEO", i))), "municipio_geo": pr.get("NOMGEO", ""), "_municipio_key": _alerta_norm_geo(pr.get("NOMGEO", ""))})
+                        geojson_mun_estado_features.append(feat)
+                    df_geo_mun = pd.DataFrame(geo_mun_recs)
+                    geojson_mun_estado = {"type": "FeatureCollection", "features": geojson_mun_estado_features}
+                    if not df_geo_mun.empty:
+                        df_mapa_mun_alertas = df_geo_mun.merge(df_count_mun, on="_municipio_key", how="left")
+                        df_mapa_mun_alertas["alertas"] = df_mapa_mun_alertas["alertas"].fillna(0)
+                        fig_alertas_mun = px.choropleth(
+                            df_mapa_mun_alertas, geojson=geojson_mun_estado, locations="geo_id",
+                            featureidkey="id", color="alertas",
+                            color_continuous_scale=[[0, "#243247"], [0.25, "#facc15"], [0.6, "#f97316"], [1, "#b91c1c"]],
+                            hover_name="municipio_geo", hover_data={"alertas": True, "cultivos": True, "fuentes": True, "geo_id": False, "_municipio_key": False, "severidad_max": False},
+                        )
+                        fig_alertas_mun.update_geos(visible=False, projection_type="mercator", lonaxis_range=[-118.5,-86.0], lataxis_range=[14.0,33.2], bgcolor="rgba(0,0,0,0)")
+                        fig_alertas_mun.update_traces(marker_line_color="rgba(203,213,225,.5)", marker_line_width=0.25, colorbar_title="Alertas")
+                        fig_alertas_mun.update_layout(template="plotly_dark", height=430, margin=dict(l=0,r=0,t=5,b=0), paper_bgcolor="rgba(0,0,0,0)", geo=dict(bgcolor="rgba(0,0,0,0)"))
+                        st.plotly_chart(fig_alertas_mun, width="stretch", key="alertas_mapa_municipal")
+                    else:
+                        st.info("No se encontraron geometrías municipales para la entidad seleccionada.")
+                elif not estado_mapa:
+                    st.info("No hay municipios identificados para representar.")
+                else:
+                    st.info("No está disponible el GeoJSON municipal.")
+
         if resultado_alertas.empty:
             st.success("No se identificaron señales con los umbrales seleccionados y las fuentes consultadas. Esto no equivale a ausencia de riesgo.")
         else:
@@ -4633,6 +4739,33 @@ elif modulo_activo == "🚨 Centro de Alertas":
             if estados_filtro:
                 vista_alertas = vista_alertas[vista_alertas["Estado"].isin(estados_filtro)]
             st.dataframe(vista_alertas, width="stretch", hide_index=True, height=440)
+
+            st.markdown("### Ficha de seguimiento de alerta")
+            if not vista_alertas.empty:
+                def _etiqueta_ficha_alerta(idx, fila):
+                    return f"{idx + 1}. [{fila['Nivel']}] {fila['Cultivo']} · {fila['Estado']} / {fila['Municipio']} · {fila['Tipo']}"
+                opciones_ficha = list(vista_alertas.index)
+                seleccion_ficha = st.selectbox(
+                    "Selecciona una señal para consultar su evidencia",
+                    opciones_ficha,
+                    format_func=lambda idx: _etiqueta_ficha_alerta(idx, vista_alertas.loc[idx]),
+                    key="alertas_ficha_seleccion",
+                )
+                ficha = vista_alertas.loc[seleccion_ficha]
+                with st.container(border=True):
+                    f1, f2, f3 = st.columns(3)
+                    f1.markdown(f"**Nivel**\n\n{ficha['Nivel']}")
+                    f2.markdown(f"**Fuente**\n\n{ficha['Fuente']}")
+                    f3.markdown(f"**Fecha de referencia**\n\n{ficha['Fecha']}")
+                    st.markdown(f"**Cultivo:** {ficha['Cultivo']}  ")
+                    st.markdown(f"**Ubicación:** {ficha['Municipio']}, {ficha['Estado']}  ")
+                    st.markdown(f"**Tipo de señal:** {ficha['Tipo']}  ")
+                    st.markdown(f"**Evidencia:** {ficha['Indicador']}  ")
+                    if pd.notna(ficha.get("Valor")):
+                        st.markdown(f"**Valor observado:** {ficha['Valor']} {ficha['Unidad']}")
+                    st.markdown(f"**Confianza de coincidencia:** {ficha['Confianza']}")
+                    st.info(f"**Acción sugerida:** {ficha['Acción sugerida']}")
+                    st.caption("La ficha documenta una señal analítica. Antes de intervenir, confirme el dato original, su fecha, cobertura y contexto técnico.")
             st.download_button(
                 "Descargar alertas (CSV)", data=vista_alertas.to_csv(index=False).encode("utf-8-sig"),
                 file_name="alertas_agroalimentarias.csv", mime="text/csv", width="stretch",
