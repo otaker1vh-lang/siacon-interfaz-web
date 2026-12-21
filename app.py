@@ -1783,7 +1783,7 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
 
             # Selector de modo: Mensual Real vs Acumulado
             av_m1, av_m2, av_m3, av_m4 = st.columns([1.6, 1.0, 1.0, 1.1])
-           with av_m1:
+            with av_m1:
                 modo_calculo_av = st.radio(
                     "🧮 Tipo de dato mensual",
                     ["📆 Mensual Real (incremento del mes)", "📈 Acumulado al Mes (dato oficial SIAP)"],
