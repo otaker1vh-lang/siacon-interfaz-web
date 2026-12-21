@@ -194,9 +194,13 @@ ETIQUETAS_18_MESES = {
 
 
 def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
-    """Calcula deltas mensuales para año agrícola y calendario sin descartar el primer mes reportado."""
+    """
+    Consolida por llave única mensual y calcula el incremento real (mes actual menos mes anterior)
+    dentro de cada anio_agricola.
+    """
     if df_avance.empty:
         return df_avance.copy()
+
     df_out = df_avance.copy()
     if "anio_reporte" not in df_out.columns:
         if "anio" not in df_out.columns:
@@ -204,8 +208,9 @@ def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
         df_out["anio_reporte"] = df_out["anio"]
     if "anio_agricola" not in df_out.columns:
         df_out["anio_agricola"] = df_out["anio_reporte"]
-    requeridas = ["mes", "cultivo", "ciclo", "modalidad", "estado", "municipio"]
-    faltantes = [c for c in requeridas if c not in df_out.columns]
+
+    dims = ["cultivo", "ciclo", "modalidad", "estado", "municipio"]
+    faltantes = [c for c in ["mes"] + dims if c not in df_out.columns]
     if faltantes:
         raise KeyError(f"Faltan columnas para calcular avance mensual: {faltantes}")
 
@@ -215,54 +220,65 @@ def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
     df_out = df_out.loc[valido].copy()
     if df_out.empty:
         return df_out
+
     for c in ("anio_reporte", "anio_agricola", "mes"):
         df_out[c] = df_out[c].astype(int)
+
+    # Normalizar textos para que diciembre y enero siempre empaten en el mismo grupo
+    for c in dims:
+        df_out[c] = df_out[c].astype(str).str.strip().str.replace(r"\s+", " ", regex=True)
+    df_out["ciclo"] = (
+        df_out["ciclo"]
+        .str.replace(r"\s*-\s*", "-", regex=True)
+    )
+
+    cols_num = ["sembrada", "cosechada", "siniestrada", "produccion"]
+    for col in cols_num:
+        if col not in df_out.columns:
+            df_out[col] = 0.0
+        df_out[col] = pd.to_numeric(df_out[col], errors="coerce").fillna(0.0)
+
+    # Consolidar a 1 sola fila por llave y mes antes de calcular la diferencia mes a mes
+    llave_mes = dims + ["anio_agricola", "anio_reporte", "mes"]
+    df_out = (
+        df_out.groupby(llave_mes, observed=True, as_index=False)[cols_num]
+        .sum()
+        .sort_values(dims + ["anio_agricola", "anio_reporte", "mes"])
+        .reset_index(drop=True)
+    )
 
     dif_anio = df_out["anio_reporte"] - df_out["anio_agricola"]
     df_out["mes_idx_agricola"] = (dif_anio * 12) + df_out["mes"] + 3
     df_out["mes_etiqueta_agricola"] = df_out["mes_idx_agricola"].map(ETIQUETAS_18_MESES).fillna(
         df_out["mes"].map(MESES_CORTO)
     )
-
-    dims = ["cultivo", "ciclo", "modalidad", "estado", "municipio"]
-    df_out = df_out.sort_values(dims + ["anio_agricola", "anio_reporte", "mes"]).reset_index(drop=True)
     df_out["_periodo_mensual"] = df_out["anio_reporte"] * 12 + df_out["mes"]
 
-    def _calcular_delta(group_cols: list[str], sufijo: str):
-        gb = df_out.groupby(group_cols, observed=True, dropna=False, sort=False)
-        salto = gb["_periodo_mensual"].diff()
-        primero = salto.isna()
-        consecutivo = primero | salto.eq(1)
+    gb = df_out.groupby(dims + ["anio_agricola"], observed=True, dropna=False, sort=False)
+    salto = gb["_periodo_mensual"].diff()
+    primero = salto.isna()
+    consecutivo = primero | salto.eq(1)
 
-        for col in ("sembrada", "cosechada", "siniestrada", "produccion"):
-            if col not in df_out.columns:
-                df_out[col] = np.nan
-            df_out[col] = pd.to_numeric(df_out[col], errors="coerce")
-            delta = gb[col].diff()
-            # El primer reporte de cada serie (ej. Ene 2018 sin Dic 2017, o inicio de PV)
-            # conserva su acumulado real; los meses siguientes restan el mes anterior del mismo anio_agricola.
-            delta = delta.where(~primero, df_out[col])
-            df_out[f"{col}_revision_{sufijo}"] = delta.where(delta < 0)
-            df_out[f"{col}_mes_real_{sufijo}"] = delta.where(delta >= 0)
+    for col in cols_num:
+        delta = gb[col].diff()
+        # Si es el primer mes reportado de la serie (ej. Ene 2018 sin Dic 2017), conserva su valor
+        delta = delta.where(~primero, df_out[col])
+        rev = delta.where(delta < 0)
+        real = delta.where(delta >= 0)
 
-        df_out[f"reporte_consecutivo_{sufijo}"] = consecutivo
-        df_out[f"intervalo_meses_{sufijo}"] = salto
-        df_out[f"delta_calculable_{sufijo}"] = df_out[f"sembrada_mes_real_{sufijo}"].notna()
+        df_out[f"{col}_revision_agricola"] = rev
+        df_out[f"{col}_mes_real_agricola"] = real
+        df_out[f"{col}_revision_calendario"] = rev
+        df_out[f"{col}_mes_real_calendario"] = real
+        df_out[f"{col}_revision"] = rev
+        df_out[f"{col}_mes_real"] = real
 
-    # El acumulado oficial SIAP corre de forma continua por anio_agricola (no se reinicia el 1 de enero).
-    # Por ello, Ene 2019 (anio_agricola=2019) resta Dic 2018 (anio_agricola=2019) tanto en modo Agrícola como Ordinario.
-    _calcular_delta(dims + ["anio_agricola"], "agricola")
+    for suf in ("agricola", "calendario"):
+        df_out[f"reporte_consecutivo_{suf}"] = consecutivo
+        df_out[f"intervalo_meses_{suf}"] = salto
+        df_out[f"delta_calculable_{suf}"] = df_out["sembrada_mes_real_agricola"].notna()
+    df_out["reporte_consecutivo"] = consecutivo
 
-    for col in ("sembrada", "cosechada", "siniestrada", "produccion"):
-        df_out[f"{col}_mes_real_calendario"] = df_out[f"{col}_mes_real_agricola"]
-        df_out[f"{col}_revision_calendario"] = df_out[f"{col}_revision_agricola"]
-        df_out[f"{col}_mes_real"] = df_out[f"{col}_mes_real_agricola"]
-        df_out[f"{col}_revision"] = df_out[f"{col}_revision_agricola"]
-
-    df_out["reporte_consecutivo_calendario"] = df_out["reporte_consecutivo_agricola"]
-    df_out["intervalo_meses_calendario"] = df_out["intervalo_meses_agricola"]
-    df_out["delta_calculable_calendario"] = df_out["delta_calculable_agricola"]
-    df_out["reporte_consecutivo"] = df_out["reporte_consecutivo_agricola"]
     return df_out.drop(columns=["_periodo_mensual"])
 
 COLORES_FENOLOGIA = {

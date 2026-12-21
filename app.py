@@ -2097,7 +2097,8 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
 
                 df_av_anual = (
                     df_av_corte.groupby(col_anio_av, as_index=False)[col_val_activa]
-                    .sum()
+                    .sum(min_count=1)
+                    .dropna(subset=[col_val_activa])
                     .rename(columns={col_anio_av: "anio"})
                     .sort_values("anio")
                 )
