@@ -1889,10 +1889,15 @@ elif modulo_activo == "🌾 Avance Siembras y Cosechas":
                             yaxis=dict(autorange="reversed"), margin=dict(l=10, r=30, t=20, b=20), height=420,
                         )
                         st.plotly_chart(fig_hm, use_container_width=True, theme=None, config=PLOTLY_PNG_CONFIG_CHART, key="av_mun_siembra_mes")
-                        n_mun_con_delta = int(df_mes_sel.loc[pd.to_numeric(df_mes_sel[col_sembrada_feno], errors="coerce") > 0, "municipio"].nunique())
+                        delta_sel_num = pd.to_numeric(df_mes_sel[col_sembrada_feno], errors="coerce")
+                        n_mun_delta_calculable = int(df_mes_sel.loc[delta_sel_num.notna(), "municipio"].nunique())
+                        n_mun_con_delta_positivo = int(df_mes_sel.loc[delta_sel_num > 0, "municipio"].nunique())
                         n_mun_con_registro = int(df_mes_sel["municipio"].nunique())
-                        if n_mun_con_delta < n_mun_con_registro:
-                            st.caption(f"Incremento mensual calculable para {n_mun_con_delta:,} de {n_mun_con_registro:,} municipios con registro en el periodo.")
+                        if n_mun_delta_calculable < n_mun_con_registro or n_mun_con_delta_positivo < n_mun_delta_calculable:
+                            st.caption(
+                                f"Incremento mensual calculable para {n_mun_delta_calculable:,} de {n_mun_con_registro:,} municipios con registro; "
+                                f"{n_mun_con_delta_positivo:,} presentan incremento positivo."
+                            )
                     elif not df_mes_sel.empty and hay_delta_calculable:
                         st.info("Hay registros y el incremento mensual sí pudo calcularse, pero ninguno de los municipios presenta un incremento positivo en este periodo. La superficie acumulada oficial puede consultarse como referencia, sin interpretarla como siembra del mes.")
                     elif not df_mes_sel.empty and not df_siem_acum.empty:
