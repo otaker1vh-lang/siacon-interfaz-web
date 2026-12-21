@@ -1,4 +1,3 @@
-import html
 import io
 import itertools
 import unicodedata
@@ -57,6 +56,16 @@ st.markdown("""
     h1, h2, h3, h4, h5, h6, p, label, .stMarkdown { color: #e2e8f0 !important; }
     .main-title { color: #ffffff !important; font-size: 26px; font-weight: 700; margin-bottom: 2px; }
     .subtitle { color: #8b9bb4 !important; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px; }
+    .siacon-brand { display:flex; align-items:center; gap:14px; padding:10px 0 18px 0; }
+    .siacon-brand-mark { display:flex; align-items:center; justify-content:center; width:48px; height:48px; border-radius:13px; background:#153b32; font-size:25px; }
+    .siacon-brand-title { color:#ffffff; font-size:21px; font-weight:750; letter-spacing:.1px; }
+    .siacon-brand-subtitle { color:#8b9bb4; font-size:11px; letter-spacing:1.1px; text-transform:uppercase; margin-top:3px; }
+    .siacon-module-card { min-height:154px; padding:18px; margin:4px 0 10px 0; border:1px solid #334155; border-radius:12px; background:linear-gradient(145deg,#17263b,#111c30); }
+    .siacon-module-icon { font-size:25px; margin-bottom:10px; }
+    .siacon-module-title { color:#ffffff; font-size:16px; font-weight:700; margin-bottom:7px; }
+    .siacon-module-description { color:#a9b8cc; font-size:13px; line-height:1.5; }
+    div[role="radiogroup"] { gap:8px; }
+    div[role="radiogroup"] label { background:#17263b; border:1px solid #334155; border-radius:9px; padding:7px 12px; }
 
     .stSelectbox > div > div,
     .stMultiSelect > div > div,
@@ -369,21 +378,10 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown('<div class="main-title">🌱 Dashboard SIACON</div>', unsafe_allow_html=True)
-st.markdown('<div class="subtitle">Producción y Precios SNIIM</div>', unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
 # 2. CATÁLOGOS Y CONSTANTES
 # -----------------------------------------------------------------------------
-(
-    lista_estados,
-    lista_cultivos,
-    lista_variedades,
-    lista_ciclos_db,
-    lista_modalidades_db,
-    mapa_cultivo_variedades,
-) = cargar_catalogos_siacon()
-
 geo_estados_data, geo_municipios_data = cargar_mapas_geojson()
 
 GRUPOS_CULTIVOS_OPCIONES = [
@@ -482,21 +480,134 @@ def _filtrar_top_dim(df_in: pd.DataFrame, dim: str, top_n: int, metrica: str) ->
 
 
 # -----------------------------------------------------------------------------
-# NAVEGACIÓN PRINCIPAL POR PESTAÑAS
+# 2. NAVEGACIÓN POR DOMINIOS Y MÓDULOS
 # -----------------------------------------------------------------------------
-modulo_activo = st.radio(
-    "Navegación",
-    [
-        "🌱 SIACON: Cierre y Mapas",
-        "🌾 Avance Siembras y Cosechas",
-        "💲 Precios SNIIM",
-        "🌎 Balanza Comercial",
-        "🐛 Monitor Fitosanitario",
+# La navegación agrupa las cinco funciones existentes sin cambiar su lógica interna.
+DOMINIOS = {
+    "Inicio": [],
+    "Producción agrícola": [
+        ("Cierre SIACON y mapas", "🌱 SIACON: Cierre y Mapas"),
+        ("Avance de siembras y cosechas", "🌾 Avance Siembras y Cosechas"),
     ],
+    "Mercados y comercio": [
+        ("Precios agropecuarios (SNIIM)", "💲 Precios SNIIM"),
+        ("Balanza comercial agroalimentaria", "🌎 Balanza Comercial"),
+    ],
+    "Sanidad agroalimentaria": [
+        ("Monitor fitosanitario", "🐛 Monitor Fitosanitario"),
+    ],
+    "Herramientas y consultas": [
+        ("Mapas y reportes SIACON", "🌱 SIACON: Cierre y Mapas"),
+    ],
+}
+
+if "nav_categoria" not in st.session_state:
+    st.session_state["nav_categoria"] = "Inicio"
+
+st.markdown(
+    """
+    <div class="siacon-brand">
+      <div class="siacon-brand-mark">🌱</div>
+      <div>
+        <div class="siacon-brand-title">SIACON · Inteligencia agroalimentaria</div>
+        <div class="siacon-brand-subtitle">Estadísticas · Mercados · Comercio · Sanidad</div>
+      </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+def _navegar_desde_inicio(categoria: str, modulo: str) -> None:
+    """Actualiza la navegación desde el callback del botón de portada."""
+    st.session_state["nav_categoria"] = categoria
+    st.session_state[f"nav_modulo_{categoria}"] = modulo
+
+
+categoria_activa = st.radio(
+    "Áreas de consulta",
+    list(DOMINIOS.keys()),
     horizontal=True,
     label_visibility="collapsed",
-    key="nav_principal",
+    key="nav_categoria",
 )
+
+if categoria_activa == "Inicio":
+    st.markdown("# Centro de información agroalimentaria")
+    st.markdown(
+        "Consulta integrada de estadísticas agrícolas, avance productivo, mercados, "
+        "comercio exterior y alertas fitosanitarias."
+    )
+    st.markdown("### Explora la información")
+
+    accesos = [
+        ("🌱", "Producción agrícola", "Cierres históricos, indicadores, mapas estatales y municipales.", "Producción agrícola", "Cierre SIACON y mapas"),
+        ("🌾", "Avance agrícola", "Seguimiento de siembras y cosechas por periodo y territorio.", "Producción agrícola", "Avance de siembras y cosechas"),
+        ("💲", "Precios agropecuarios", "Consulta de precios y comportamiento de mercados (SNIIM).", "Mercados y comercio", "Precios agropecuarios (SNIIM)"),
+        ("🌎", "Comercio exterior", "Consulta de balanza comercial agroalimentaria.", "Mercados y comercio", "Balanza comercial agroalimentaria"),
+        ("🐛", "Sanidad agroalimentaria", "Monitor de riesgos y alertas fitosanitarias.", "Sanidad agroalimentaria", "Monitor fitosanitario"),
+        ("📊", "Mapas y reportes", "Herramientas de análisis, mapas y exportación de resultados SIACON.", "Herramientas y consultas", "Mapas y reportes SIACON"),
+    ]
+    for fila in range(0, len(accesos), 3):
+        cols = st.columns(3)
+        for col, item in zip(cols, accesos[fila:fila + 3]):
+            emoji, titulo, descripcion, destino, destino_modulo = item
+            with col:
+                st.markdown(
+                    f"""
+                    <div class="siacon-module-card">
+                      <div class="siacon-module-icon">{emoji}</div>
+                      <div class="siacon-module-title">{titulo}</div>
+                      <div class="siacon-module-description">{descripcion}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                st.button(
+                    "Abrir módulo",
+                    key=f"home_{fila}_{titulo}",
+                    use_container_width=True,
+                    on_click=_navegar_desde_inicio,
+                    args=(destino, destino_modulo),
+                )
+
+    st.markdown("### Indicadores y fuentes")
+    st.info(
+        "Los valores se consultan dentro de cada módulo con sus filtros, periodos y unidades. "
+        "El panel de inicio no presenta cifras agregadas sin aplicar un contexto de consulta."
+    )
+    st.caption(
+        "Fuentes integradas en la aplicación: SIACON, avance agrícola, SNIIM, "
+        "balanza comercial y monitor fitosanitario. La disponibilidad se verifica al abrir cada módulo."
+    )
+    st.stop()
+
+modulos_disponibles = DOMINIOS[categoria_activa]
+if len(modulos_disponibles) > 1:
+    etiquetas_modulos = [x[0] for x in modulos_disponibles]
+    modulo_elegido = st.selectbox(
+        "Selecciona un módulo",
+        etiquetas_modulos,
+        key=f"nav_modulo_{categoria_activa}",
+        label_visibility="collapsed",
+    )
+    modulo_activo = dict(modulos_disponibles)[modulo_elegido]
+elif modulos_disponibles:
+    modulo_activo = modulos_disponibles[0][1]
+else:
+    modulo_activo = "🌱 SIACON: Cierre y Mapas"
+
+st.caption(f"Área: **{categoria_activa}**  ·  Módulo: **{modulo_activo}**")
+st.divider()
+
+if modulo_activo == "🌱 SIACON: Cierre y Mapas":
+    (
+        lista_estados,
+        lista_cultivos,
+        lista_variedades,
+        lista_ciclos_db,
+        lista_modalidades_db,
+        mapa_cultivo_variedades,
+    ) = cargar_catalogos_siacon()
 
 pmr_siacon_referencia = st.session_state.get("pmr_siacon_referencia")
 
@@ -1687,7 +1798,7 @@ if modulo_activo == "🌱 SIACON: Cierre y Mapas":
             texto_respuesta = cache_ia["texto"]
             if "ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO" in texto_respuesta:
                 analisis_limpio = texto_respuesta.split("ANÁLISIS AGROCLIMÁTICO Y ESTRATÉGICO")[-1].strip("=\n ")
-                st.markdown(f'<div class="analisis-box">{html.escape(analisis_limpio)}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="analisis-box">{analisis_limpio}</div>', unsafe_allow_html=True)
             else:
                 st.info(texto_respuesta)
 
@@ -2432,7 +2543,7 @@ elif modulo_activo == "💲 Precios SNIIM":
 
                 def _render_rank_card(titulo: str, items: list[tuple[str, str]], variante: str = ""):
                     filas_html = "".join(
-                        f"<div class='sniim-rank-item'><span>{html.escape(str(k))}</span><strong>{html.escape(str(v))}</strong></div>"
+                        f"<div class='sniim-rank-item'><span>{k}</span><strong>{v}</strong></div>"
                         for k, v in items
                     ) or "<div class='sniim-rank-item' style='color:#94a3b8;'>Sin datos</div>"
                     st.markdown(
@@ -2442,14 +2553,14 @@ elif modulo_activo == "💲 Precios SNIIM":
 
                 with rk1:
                     top_sem = [
-                        (f"{r['Producto']} ({r['Calidad']})", f"{r['Var. Semanal (%)']:+.1f}%")
+                        (f"{r['Producto']} <small style='color:#94a3b8;'>({r['Calidad']})</small>", f"<span style='color:#f87171;'>{r['Var. Semanal (%)']:+.1f}%</span>")
                         for _, r in df_prio.dropna(subset=["Var. Semanal (%)"]).nlargest(3, "Var. Semanal (%)").iterrows()
                     ]
                     _render_rank_card("📈 Mayor incremento semanal", top_sem, "sniim-card-crit")
 
                 with rk2:
                     top_mes = [
-                        (f"{r['Producto']} ({r['Calidad']})", f"{r['Var. Mensual (%)']:+.1f}%")
+                        (f"{r['Producto']} <small style='color:#94a3b8;'>({r['Calidad']})</small>", f"<span style='color:#fbbf24;'>{r['Var. Mensual (%)']:+.1f}%</span>")
                         for _, r in df_prio.dropna(subset=["Var. Mensual (%)"]).nlargest(3, "Var. Mensual (%)").iterrows()
                     ]
                     _render_rank_card("🗓️ Mayor incremento mensual", top_mes, "sniim-card-warn")
@@ -2457,12 +2568,12 @@ elif modulo_activo == "💲 Precios SNIIM":
                 with rk3:
                     prods_alerta = set(df_alertas["Producto"])
                     top_ent_al = df_mon[df_mon["producto"].isin(prods_alerta)].groupby("entidad")["producto"].nunique().nlargest(3)
-                    items_ent = [(ent_n, f"{cnt_a} alertas") for ent_n, cnt_a in top_ent_al.items()]
+                    items_ent = [(ent_n, f"<span style='color:#38bdf8;'>{cnt_a} alertas</span>") for ent_n, cnt_a in top_ent_al.items()]
                     _render_rank_card("📍 Entidades con más alertas", items_ent, "sniim-card-info")
 
                 with rk4:
                     top_racha = [
-                        (r["Producto"], f"{int(r['Periodos al Alza'])} periodos")
+                        (r["Producto"], f"<span style='color:#f97316;'>{int(r['Periodos al Alza'])} periodos</span>")
                         for _, r in df_prio.nlargest(3, "Periodos al Alza").iterrows()
                     ]
                     _render_rank_card("🔥 Incremento sostenido", top_racha, "sniim-card-warn")
