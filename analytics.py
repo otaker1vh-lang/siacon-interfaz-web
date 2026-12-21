@@ -228,39 +228,40 @@ def calcular_avance_mensual_real(df_avance: pd.DataFrame) -> pd.DataFrame:
     df_out = df_out.sort_values(dims + ["anio_agricola", "anio_reporte", "mes"]).reset_index(drop=True)
     df_out["_periodo_mensual"] = df_out["anio_reporte"] * 12 + df_out["mes"]
 
-    def _calcular_delta(group_cols: list[str], sufijo: str, col_inicio: str):
+    def _calcular_delta(group_cols: list[str], sufijo: str):
         gb = df_out.groupby(group_cols, observed=True, dropna=False, sort=False)
         salto = gb["_periodo_mensual"].diff()
         primero = salto.isna()
         consecutivo = primero | salto.eq(1)
-
-        # Un acumulado inicial sólo representa el dato mensual si corresponde al primer
-        # mes del periodo. Si la serie comienza después, no se puede reconstruir el delta.
-        primer_mes_valido = primero & pd.to_numeric(df_out[col_inicio], errors="coerce").eq(1)
 
         for col in ("sembrada", "cosechada", "siniestrada", "produccion"):
             if col not in df_out.columns:
                 df_out[col] = np.nan
             df_out[col] = pd.to_numeric(df_out[col], errors="coerce")
             delta = gb[col].diff()
-            delta = delta.where(~primero, df_out[col].where(primer_mes_valido))
-            # Nunca atribuir a un mes el cambio acumulado de un intervalo de 2+ meses.
-            delta = delta.where(consecutivo)
+            # El primer reporte de cada serie (ej. Ene 2018 sin Dic 2017, o inicio de PV)
+            # conserva su acumulado real; los meses siguientes restan el mes anterior del mismo anio_agricola.
+            delta = delta.where(~primero, df_out[col])
             df_out[f"{col}_revision_{sufijo}"] = delta.where(delta < 0)
             df_out[f"{col}_mes_real_{sufijo}"] = delta.where(delta >= 0)
 
         df_out[f"reporte_consecutivo_{sufijo}"] = consecutivo
         df_out[f"intervalo_meses_{sufijo}"] = salto
-        df_out[f"delta_calculable_{sufijo}"] = (~primero & consecutivo) | primer_mes_valido
+        df_out[f"delta_calculable_{sufijo}"] = df_out[f"sembrada_mes_real_{sufijo}"].notna()
 
-    # En ambos casos se incluye anio_agricola para no restar acumulados de ciclos agrícolas distintos.
-    # El año agrícola usa el índice 1..18; el calendario comienza en enero (mes 1).
-    _calcular_delta(dims + ["anio_agricola"], "agricola", "mes_idx_agricola")
-    _calcular_delta(dims + ["anio_agricola", "anio_reporte"], "calendario", "mes")
+    # El acumulado oficial SIAP corre de forma continua por anio_agricola (no se reinicia el 1 de enero).
+    # Por ello, Ene 2019 (anio_agricola=2019) resta Dic 2018 (anio_agricola=2019) tanto en modo Agrícola como Ordinario.
+    _calcular_delta(dims + ["anio_agricola"], "agricola")
 
     for col in ("sembrada", "cosechada", "siniestrada", "produccion"):
+        df_out[f"{col}_mes_real_calendario"] = df_out[f"{col}_mes_real_agricola"]
+        df_out[f"{col}_revision_calendario"] = df_out[f"{col}_revision_agricola"]
         df_out[f"{col}_mes_real"] = df_out[f"{col}_mes_real_agricola"]
         df_out[f"{col}_revision"] = df_out[f"{col}_revision_agricola"]
+
+    df_out["reporte_consecutivo_calendario"] = df_out["reporte_consecutivo_agricola"]
+    df_out["intervalo_meses_calendario"] = df_out["intervalo_meses_agricola"]
+    df_out["delta_calculable_calendario"] = df_out["delta_calculable_agricola"]
     df_out["reporte_consecutivo"] = df_out["reporte_consecutivo_agricola"]
     return df_out.drop(columns=["_periodo_mensual"])
 
